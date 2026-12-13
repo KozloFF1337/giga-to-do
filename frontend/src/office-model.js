@@ -1,5 +1,8 @@
 export const SEATS_PER_FLOOR = 20;
 export const roles = { Executor: 'Исполнитель', Critic: 'Критик', ExecutorReply: 'Ответ критику' };
+export const roleShort = { Executor: 'исп.', Critic: 'критик', ExecutorReply: 'ответ' };
+// Canvas label: staff name (role is shown by label color and in the roster), or role · task for unnamed runs.
+export const agentLabel = agent => agent.employee ? agent.employee.name : `${roles[agent.role]} · ${agent.taskId.slice(0, 4)}`;
 export function agentStatus(agent) {
   if (agent.state === 'Running') return { label: 'Работает', tone: 'green', active: true };
   if (agent.state !== 'Succeeded' || agent.needsAttention) return { label: 'Требуется внимание', tone: 'red', active: false };
@@ -18,4 +21,87 @@ export function allocateSeats(previous, agents) {
     result.set(agent.id, slot); used.add(slot);
   }
   return result;
+}
+
+// ── Meeting rooms ────────────────────────────────────────────────────────────
+// Executor runs sit at desks on work floors (SEATS_PER_FLOOR each). Critic runs and
+// executor replies are a discussion: critic and the task's executor meet in a room on
+// a meeting floor (ROOMS_PER_FLOOR each). Both kinds of floors are added when full.
+export const ROOMS_PER_FLOOR = 6;
+export const meetingPhases = {
+  review: { label: 'Идёт ревью', tone: 'green' }, question: { label: 'Критик задал вопрос', tone: 'amber' },
+  reply: { label: 'Исполнитель отвечает', tone: 'green' }, answered: { label: 'Ответ дан, ждёт критика', tone: 'amber' },
+  accepted: { label: 'Принято', tone: 'green' }, rework: { label: 'Возврат на доработку', tone: 'red' },
+  attention: { label: 'Требуется внимание', tone: 'red' }
+};
+export const finalPhase = phase => phase === 'accepted' || phase === 'rework' || phase === 'attention';
+function phaseOf(run) {
+  if (run.state === 'Running') return run.role === 'Critic' ? 'review' : 'reply';
+  if (run.state !== 'Succeeded') return 'attention';
+  if (run.role === 'Critic') return run.outcome === 'accepted' ? 'accepted' : run.outcome === 'rework' ? 'rework' : run.outcome === 'question' ? 'question' : 'attention';
+  return run.outcome === 'completed' || run.outcome === 'question' ? 'answered' : 'attention';
+}
+const time = v => (v ? Date.parse(v) : 0);
+// One meeting per task with a critic/reply run in the snapshot; the latest run decides the phase.
+export function buildMeetings(agents) {
+  const byTask = new Map();
+  for (const a of agents) if (a.role !== 'Executor') (byTask.get(a.taskId) ?? byTask.set(a.taskId, []).get(a.taskId)).push(a);
+  return [...byTask].map(([taskId, runs]) => {
+    const latest = runs.find(r => r.state === 'Running') ?? [...runs].sort((a, b) => time(b.finishedAt ?? b.startedAt) - time(a.finishedAt ?? a.startedAt))[0];
+    return {
+      id: taskId, taskId, title: latest.title, boardId: latest.boardId, runId: latest.id, runner: latest.runner,
+      phase: phaseOf(latest), active: latest.state === 'Running', speaker: latest.role === 'Critic' ? 'critic' : 'executor',
+      critic: (latest.role === 'Critic' ? latest.employee : latest.criticEmployee) ?? null,
+      executor: (latest.role === 'ExecutorReply' ? latest.employee : latest.executorEmployee) ?? null,
+      at: time(latest.state === 'Running' ? latest.startedAt : latest.finishedAt)
+    };
+  }).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+}
+// Who is physically where. A person appears in one place only: their running run wins,
+// then the most recent meeting; elsewhere they are shown as a name plate on the chair.
+// A finished desk run of someone who went to a meeting leaves the work floor.
+export function placePeople(agents, meetings) {
+  const running = new Map(agents.filter(a => a.state === 'Running' && a.employee).map(a => [a.employee.id, a]));
+  const placed = new Set(running.keys());
+  const seats = meetings.map(m => {
+    const seat = (person, role) => {
+      if (!person) return { person: null, present: false };
+      const run = running.get(person.id);
+      if (run) return { person, present: run.taskId === m.taskId && run.role !== 'Executor', busyWith: run.taskId === m.taskId ? null : run };
+      if (placed.has(person.id)) return { person, present: false, busyWith: null };
+      placed.add(person.id); return { person, present: true, busyWith: null };
+    };
+    return { ...m, criticSeat: seat(m.critic, 'critic'), executorSeat: seat(m.executor, 'executor') };
+  });
+  const inMeeting = new Set(seats.flatMap(m => [m.criticSeat, m.executorSeat]).filter(s => s.present).map(s => s.person.id));
+  const desks = agents.filter(a => a.role === 'Executor' && (a.state === 'Running' || !a.employee || !inMeeting.has(a.employee.id)));
+  return { desks, meetings: seats };
+}
+// Floors: work floors first, then meeting floors; at least one of each.
+export function buildFloors(desks, deskSlots, meetings, roomSlots) {
+  const work = Math.max(1, ...desks.map(a => Math.floor(deskSlots.get(a.id) / SEATS_PER_FLOOR) + 1));
+  const meet = Math.max(1, ...meetings.map(m => Math.floor(roomSlots.get(m.id) / ROOMS_PER_FLOOR) + 1));
+  const floors = [];
+  for (let i = 0; i < work; i++) {
+    const here = desks.filter(a => Math.floor(deskSlots.get(a.id) / SEATS_PER_FLOOR) === i);
+    floors.push({ key: `work:${i}`, kind: 'work', index: i, label: `Этаж ${i + 1}`, people: here.length,
+      busy: here.filter(a => a.state === 'Running').length, attention: here.filter(a => agentStatus(a).tone === 'red').length });
+  }
+  for (let i = 0; i < meet; i++) {
+    const here = meetings.filter(m => Math.floor(roomSlots.get(m.id) / ROOMS_PER_FLOOR) === i);
+    floors.push({ key: `meet:${i}`, kind: 'meet', index: i, label: meet > 1 ? `Переговорки ${i + 1}` : 'Переговорки', people: here.length,
+      rooms: ROOMS_PER_FLOOR, busy: here.filter(m => m.active).length, attention: here.filter(m => m.phase === 'attention').length });
+  }
+  return floors;
+}
+// Room geometry on a 34×26 meeting floor: 3×2 rooms of 10×10 tiles, corridor at rows 12–13.
+export function roomGeometry(k) {
+  const col = 1 + (k % 3) * 11, top = k < 3, row = top ? 1 : 15;
+  return {
+    col, row, top,
+    doorRow: top ? 11 : 14, doorCols: [col + 4, col + 5],
+    corridor: [col + 4 + (k % 2), top ? 12 : 13],
+    table: [col + 3, row + 4],
+    executorSeat: [col + 4, row + 4], criticSeat: [col + 4, row + 8]
+  };
 }

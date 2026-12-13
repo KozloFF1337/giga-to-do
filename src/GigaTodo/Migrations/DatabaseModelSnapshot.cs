@@ -28,6 +28,12 @@ namespace GigaTodo.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<long>("CachedTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EmployeeId")
+                        .HasColumnType("text");
+
                     b.Property<string>("Error")
                         .HasColumnType("text");
 
@@ -36,6 +42,16 @@ namespace GigaTodo.Migrations
 
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("PendingResultJson")
                         .HasColumnType("text");
@@ -67,10 +83,15 @@ namespace GigaTodo.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("TotalTokens")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("EmployeeId", "State");
 
                     b.HasIndex("TaskId", "State");
 
@@ -126,6 +147,19 @@ namespace GigaTodo.Migrations
                     b.Property<string>("ApprovalMode")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<long>("CompareCursor")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("CompareEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CompareModelsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("CompareSince")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("CriticInstructions")
                         .IsRequired()
@@ -256,6 +290,144 @@ namespace GigaTodo.Migrations
                     b.ToTable("resources", (string)null);
                 });
 
+            modelBuilder.Entity("GigaTodo.ReviewStat", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BoardId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Compare")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CriticEmployeeId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExecutorEmployeeId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reviewer")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("ReworksBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Runner")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("review_stats", (string)null);
+                });
+
+            modelBuilder.Entity("GigaTodo.RunStat", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BoardId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("CachedTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Compare")
+                        .HasColumnType("boolean");
+
+                    b.Property<double>("DurationSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("EmployeeId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FailureKind")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Outcome")
+                        .HasColumnType("text");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PrComments")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PrTasks")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PullRequests")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Runner")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SessionId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("TotalTokens")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("RunId");
+
+                    b.HasIndex("FinishedAt");
+
+                    b.HasIndex("BoardId", "Compare");
+
+                    b.ToTable("run_stats", (string)null);
+                });
+
             modelBuilder.Entity("GigaTodo.ScheduleSlot", b =>
                 {
                     b.Property<long>("Id")
@@ -341,6 +513,9 @@ namespace GigaTodo.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("CompareModel")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -360,6 +535,9 @@ namespace GigaTodo.Migrations
                     b.Property<Guid[]>("DependencyIds")
                         .IsRequired()
                         .HasColumnType("uuid[]");
+
+                    b.Property<string>("ExecutorEmployeeId")
+                        .HasColumnType("text");
 
                     b.Property<string>("ExecutorSession")
                         .HasColumnType("text");

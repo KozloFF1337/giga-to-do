@@ -34,7 +34,13 @@ public static class McpEndpoint
             summary = Text("Результат, замечания или вопрос"),
             links = new { type = "array", items = Schema(new { title = Text("Название"), url = Text("HTTP/HTTPS URL"), description = Text("Пояснение") }, ["title", "url"]) },
             artifacts = new { type = "array", items = Schema(new { title = Text("Название"), path = Text("Путь относительно папки задачи") }, ["title", "path"]) },
-            checks = new { type = "array", items = new { type = "string" } }
+            checks = new { type = "array", items = new { type = "string" } },
+            bitbucket = Schema(new
+            {
+                pullRequests = new { type = "integer", minimum = 0, description = "Сколько PR в Bitbucket ты создал в этом запуске" },
+                comments = new { type = "integer", minimum = 0, description = "Сколько комментариев к PR ты написал в этом запуске" },
+                tasks = new { type = "integer", minimum = 0, description = "Сколько задач (tasks) в PR ты закрыл в этом запуске" }
+            })
         }, ["outcome", "summary"]))
     ];
 

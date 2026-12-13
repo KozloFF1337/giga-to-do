@@ -41,23 +41,31 @@ try {
   // Fixture-only UI scale test: verifies renderer and pagination, not real agent concurrency.
   let fixtures = Array.from({ length: 100 }, (_, i) => ({
     id: `fixture-${i}`, taskId: task.id, title: `UI fixture ${i + 1}`,
-    boardId: ['analytics', 'frontend', 'backend', 'testing'][i % 4], role: i % 3 === 0 ? 'Critic' : 'Executor',
+    boardId: ['analytics', 'frontend', 'backend', 'testing'][i % 4], role: 'Executor',
     state: 'Running', runner: 'Mock', needsAttention: false, waitingForReview: false
   }));
+  // Reviews are meetings on separate floors: 8 discussions fill one meeting floor (6 rooms) and build a second.
+  fixtures = fixtures.concat(Array.from({ length: 8 }, (_, i) => ({
+    id: `fixture-critic-${i}`, taskId: `00000000-0000-4000-8000-00000000000${i}`, title: `Review fixture ${i + 1}`, boardId: 'backend', role: 'Critic',
+    state: 'Running', runner: 'Mock', needsAttention: false, waitingForReview: false
+  })));
   await page.route('**/api/office', route => route.fulfill({ json: { at: new Date().toISOString(), agents: fixtures } }));
   await page.route('**/api/runtime', route => route.fulfill({ json: { mode: 'Mock', activeAgents: 100, agentLimit: 100 } }));
   await page.reload();
-  await page.getByRole('button', { name: 'Этаж 5', exact: true }).waitFor();
+  await page.getByRole('button', { name: /^Этаж 5\b/ }).waitFor();
   await page.waitForFunction(() => document.querySelector('#office-canvas')?.dataset.active === '20');
   const before = await page.locator('#office-canvas').evaluate(c => c.toDataURL());
   // Poll across frames; comparing at a fixed multiple of the animation period
   // can land on the exact same pose and incorrectly report a frozen office.
   await page.waitForFunction(expected => document.querySelector('#office-canvas')?.toDataURL() !== expected, before, { polling: 71, timeout: 4000 });
-  await page.getByRole('button', { name: 'Этаж 5', exact: true }).click();
+  await page.getByRole('button', { name: /^Этаж 5\b/ }).click();
   await page.getByText('UI fixture 100', { exact: true }).waitFor();
   assert.equal(await page.locator('.agent-row').count(), 20);
   await page.waitForFunction(() => document.querySelector('#office-canvas')?.dataset.agents === '20');
   await page.screenshot({ path: 'artifacts/office-100-fixture.png', fullPage: true });
+  await page.getByRole('button', { name: /^Переговорки 2\b/ }).click();
+  await page.getByText('Review fixture 7', { exact: false }).waitFor();
+  assert.equal(await page.locator('.agent-row').count(), 2);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'No mobile horizontal document overflow');
   await page.screenshot({ path: 'artifacts/office-mobile.png', fullPage: true });

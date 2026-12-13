@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GigaTodo;
 
-public sealed class TaskService(Database db, TimeProvider clock)
+public sealed class TaskService(Database db, TimeProvider clock, StatsSources? statsSources = null)
 {
     public async Task<Board> LockBoard(string id, CancellationToken ct = default) =>
         await db.Boards.FromSqlInterpolated($"SELECT * FROM boards WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
@@ -193,6 +193,7 @@ public sealed class TaskService(Database db, TimeProvider clock)
     private async Task ApplyReview(WorkItem task, Board board, bool accepted, string comment, string author, Guid? run, CancellationToken ct)
     {
         if (!accepted && string.IsNullOrWhiteSpace(comment)) throw new RuleException("Укажите замечания");
+        var reworksBefore = task.Reworks;
         task.Stage = accepted ? Stage.Done : Stage.ToDo;
         task.PendingRole = null;
         task.Paused = false;
@@ -205,6 +206,12 @@ public sealed class TaskService(Database db, TimeProvider clock)
         }
         task.Version++;
         Event(task, accepted ? "accepted" : "rework", comment, author, run);
+        var reviewRun = run is null ? null : await db.Runs.FindAsync([run.Value], ct);
+        var lastExecutor = await db.Runs.Where(r => r.TaskId == task.Id && r.Role == AgentRole.Executor).OrderByDescending(r => r.StartedAt).Select(r => new { r.Runner, r.Model }).FirstOrDefaultAsync(ct);
+        var runner = reviewRun?.Runner ?? lastExecutor?.Runner ?? "";
+        db.ReviewStats.Add(new ReviewStat { At = clock.GetUtcNow(), TaskId = task.Id, BoardId = task.BoardId, Accepted = accepted, Reviewer = author,
+            ExecutorEmployeeId = task.ExecutorEmployeeId, CriticEmployeeId = reviewRun?.EmployeeId, ReworksBefore = reworksBefore, RunId = run, Runner = runner,
+            Model = task.CompareModel ?? lastExecutor?.Model ?? reviewRun?.Model ?? "", Compare = task.CompareModel != null });
     }
 
     public async Task Message(Guid id, MessageRequest r, CancellationToken ct)
@@ -313,6 +320,7 @@ public sealed class TaskService(Database db, TimeProvider clock)
         task.Version++;
         run.State = outcome == "error" ? RunState.Failed : RunState.Succeeded;
         run.FinishedAt = clock.GetUtcNow();
+        db.RunStats.Add(StatsRecorder.Run(run, task, outcome, result.Bitbucket, run.FinishedAt.Value, statsSources));
         await db.Resources.Where(r => r.RunId == runId).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -330,6 +338,7 @@ public sealed class TaskService(Database db, TimeProvider clock)
         {
             run.State = state; run.Error = reason; run.FinishedAt = clock.GetUtcNow();
             var task = await Find(run.TaskId, ct);
+            db.RunStats.Add(StatsRecorder.Run(run, task, null, StatsRecorder.Pending(run), run.FinishedAt.Value, statsSources));
             if (task.ActiveRunId == runId) { task.ActiveRunId = null; task.Blocker = reason; task.Version++; }
             Event(task, "error", reason, "system", runId);
             await db.Resources.Where(r => r.RunId == runId).ExecuteDeleteAsync(ct);

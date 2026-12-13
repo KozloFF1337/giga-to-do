@@ -20,6 +20,10 @@ public sealed class RuntimeOptions
     public int MaxToolCalls { get; set; } = 200;
     public int TickSeconds { get; set; } = 2;
     public int MaxConcurrentAgents { get; set; } = 10;
+    // Mock only: seconds a simulated run takes (demo of the office animation).
+    public int MockDelaySeconds { get; set; } = 2;
+    // Mock only: critics sometimes ask a question or return the task once (demo of meeting rooms).
+    public bool MockScenarios { get; set; }
     public static bool ValidConcurrency(RuntimeOptions options) => options.MaxConcurrentAgents is >= 1 and <= 100;
 }
 
@@ -119,14 +123,32 @@ public sealed class Workspace(IOptions<RuntimeOptions> options)
     }
 }
 
-public sealed class MockRunner(IServiceScopeFactory scopes, TimeProvider clock) : IAgentRunner
+public sealed class MockRunner(IServiceScopeFactory scopes, TimeProvider clock, IOptions<RuntimeOptions> options) : IAgentRunner
 {
     public async Task Execute(Assignment assignment, CancellationToken ct)
     {
-        await Task.Delay(TimeSpan.FromSeconds(2), clock, ct);
+        await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(options.Value.MockDelaySeconds, 0, 600)), clock, ct);
         await using var scope = scopes.CreateAsyncScope();
+        // Token usage and PR activity for statistics come from StatsSources (mock by default), not from here.
+        var seed = assignment.RunId.GetHashCode() & 0x7fffffff;
+        var mockSession = "mock-" + assignment.TaskId.ToString("N")[..8] + "-" + assignment.Role;
+        await scope.ServiceProvider.GetRequiredService<Database>().Runs.Where(r => r.Id == assignment.RunId).ExecuteUpdateAsync(u => u
+            .SetProperty(r => r.SessionId, r => r.SessionId ?? mockSession), ct);
+        var outcome = assignment.Role == AgentRole.Critic ? "accepted" : "completed";
+        if (options.Value.MockScenarios && assignment.Role == AgentRole.Critic)
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Database>();
+            var reworks = await db.Tasks.Where(t => t.Id == assignment.TaskId).Select(t => t.Reworks).SingleAsync(ct);
+            var replied = await db.Runs.AnyAsync(r => r.TaskId == assignment.TaskId && r.Role == AgentRole.ExecutorReply, ct);
+            var roll = seed % 10;
+            // Demo only: models from the comparison get a stable, different chance of a rework.
+            var compareModel = await db.Tasks.Where(t => t.Id == assignment.TaskId).Select(t => t.CompareModel).SingleAsync(ct);
+            var reworkBelow = compareModel is null ? 4 : 3 + (int)(Convert.ToUInt32(Data.Hash(compareModel)[..2], 16) % 4);
+            if (reworks == 0 && !replied && roll < 2) outcome = "question";
+            else if (reworks == 0 && roll >= 2 && roll < reworkBelow) outcome = "rework";
+        }
         await scope.ServiceProvider.GetRequiredService<TaskService>().Submit(assignment.RunId,
-            new(assignment.Role == AgentRole.Critic ? "accepted" : "completed",
+            new(outcome,
                 "ТЕСТОВЫЙ РЕЖИМ: проверен протокол приложения. Реальная работа и проверки не выполнялись.", Checks: ["Mock runner; не подтверждает готовность реальной задачи"]), ct);
     }
 }
@@ -150,9 +172,11 @@ public sealed class GigacodeRunner(IServiceScopeFactory scopes, Workspace worksp
         Directory.CreateDirectory(config);
         var settingsPath = Path.Combine(config, "settings.json");
         AgentConfiguration profile;
+        string model;
         await using (var scope = scopes.CreateAsyncScope())
         {
             var run = await scope.ServiceProvider.GetRequiredService<Database>().Runs.AsNoTracking().SingleAsync(r => r.Id == assignment.RunId, ct);
+            model = run.Model;
             using var saved = JsonDocument.Parse(run.ProfileJson);
             profile = saved.RootElement.TryGetProperty("agentConfiguration", out var snapshot)
                 ? snapshot.Deserialize<AgentConfiguration>(Data.Json)! : AgentCatalog.Default.Configuration(board.Id, assignment.Role);
@@ -181,7 +205,7 @@ public sealed class GigacodeRunner(IServiceScopeFactory scopes, Workspace worksp
                 var input = attempt == 0 || session is null ? prompt : "Авторизация Gigacode восстановлена бэкендом. Продолжи текущую задачу с места остановки. Проверь уже выполненные действия по истории сессии и актуальному get_task; не повторяй завершённые внешние действия. Итог передай через submit_result.";
                 var arguments = new List<string> { "-p", input, "-o", "stream-json", "--approval-mode", approvalMode,
                     "--max-wall-time", options.Value.WallTimeSeconds + "s", "--max-session-turns", options.Value.MaxTurns.ToString(), "--max-tool-calls", options.Value.MaxToolCalls.ToString() };
-                if (!string.IsNullOrWhiteSpace(board.Model)) arguments.AddRange(["--model", board.Model]);
+                if (!string.IsNullOrWhiteSpace(model)) arguments.AddRange(["--model", model]);
                 if (session is not null) arguments.AddRange(["--resume", session]);
                 foreach (var argument in arguments) info.ArgumentList.Add(argument);
                 using var process = Process.Start(info) ?? throw new RuleException("Не удалось запустить Gigacode");
@@ -194,6 +218,7 @@ public sealed class GigacodeRunner(IServiceScopeFactory scopes, Workspace worksp
                 finally
                 {
                     if (!process.HasExited) { Stop(); await process.WaitForExitAsync(CancellationToken.None); }
+                    await AddUsage(assignment.RunId, output.Usage);
                 }
                 ct.ThrowIfCancellationRequested();
                 await using var scope = scopes.CreateAsyncScope();
@@ -227,6 +252,20 @@ public sealed class GigacodeRunner(IServiceScopeFactory scopes, Workspace worksp
         }
     }
 
+    // Accumulates token usage of every CLI attempt of the run (statistics only).
+    private async Task AddUsage(Guid runId, TokenUsage usage)
+    {
+        if (usage.Total == 0 && usage.Input == 0 && usage.Output == 0) return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<Database>().Runs.Where(r => r.Id == runId).ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.InputTokens, r => r.InputTokens + usage.Input).SetProperty(r => r.OutputTokens, r => r.OutputTokens + usage.Output)
+                .SetProperty(r => r.CachedTokens, r => r.CachedTokens + usage.Cached).SetProperty(r => r.TotalTokens, r => r.TotalTokens + usage.Total), CancellationToken.None);
+        }
+        catch (Exception) { /* statistics must never break a run */ }
+    }
+
     public static string BuildPrompt(WorkItem task, Board board, AgentRole role, string[] repositories, TaskEvent[] history, AttachmentInfo[]? attachments = null) => $"""
         Ты работаешь в Giga To Do. Роль: {role}. Доска: {board.Name}. Внутренний ID: {task.Id}.
         { (role == AgentRole.Critic ? board.CriticInstructions : board.ExecutorInstructions) }
@@ -254,6 +293,7 @@ public sealed class GigacodeRunner(IServiceScopeFactory scopes, Workspace worksp
         Критик проверяет имя и тип, но не меняет ветку. ExecutorReply только отвечает. Для других типов сохрани служебное имя.
         Сохрани доказательства, ссылки и артефакты. Артефакты указывай относительно общей папки задачи.
         Итог обязательно через submit_result: executor completed; critic accepted/rework; question/clarification/error по ситуации.
+        Если в этом запуске ты работал с Bitbucket, укажи в submit_result.bitbucket точные числа созданных тобой PR, написанных комментариев к PR и закрытых PR-задач; не завышай и не угадывай.
         Exit code и текст stdout не заменяют submit_result. Не выдавай непроведённую проверку за успешную.
         ЗАДАНИЕ:
         {task.Prompt}

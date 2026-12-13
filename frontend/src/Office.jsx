@@ -1,47 +1,117 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { agentStatus, allocateSeats, roles, SEATS_PER_FLOOR } from './office-model.js';
-import { loadPixelAssets, mountOffice } from './pixel-engine.ts';
+import { agentLabel, agentStatus, allocateSeats, buildFloors, buildMeetings, finalPhase, meetingPhases, placePeople, roles, roomGeometry, ROOMS_PER_FLOOR, SEATS_PER_FLOOR } from './office-model.js';
+import { api } from './api.js';
+import { StaffAvatar } from './StaffAvatar.jsx';
+import { loadPixelAssets, mountOffice, personPalette } from './pixel-engine.ts';
 
-function OfficeCanvas({ agents, connected, openTask, retry }) {
-  const canvas = useRef(null), engine = useRef(null), latest = useRef({ agents, connected });
+// Seconds a finished meeting keeps both people at the table showing the verdict before they leave.
+const VERDICT_MS = 4000;
+
+function OfficeCanvas({ kind, people, plates, connected, openTask, retry }) {
+  const canvas = useRef(null), engine = useRef(null), latest = useRef({ people, plates, connected });
   const [error, setError] = useState(''), [ready, setReady] = useState(false);
-  latest.current = { agents, connected };
+  latest.current = { people, plates, connected };
   useEffect(() => {
     let disposed = false;
     loadPixelAssets().then(() => {
       if (disposed) return;
-      engine.current = mountOffice(canvas.current, openTask); engine.current.sync(latest.current.agents, latest.current.connected); setReady(true);
+      engine.current = mountOffice(canvas.current, openTask, kind);
+      engine.current.sync(latest.current.people, latest.current.connected, latest.current.plates); setReady(true);
     }).catch(e => { if (!disposed) setError(e.message); });
     return () => { disposed = true; engine.current?.dispose(); engine.current = null; };
-  }, [openTask]);
-  useEffect(() => { engine.current?.sync(agents, connected); }, [agents, connected]);
-  return <div className="office-scene"><canvas id="office-canvas" ref={canvas} aria-label="Pixel Agents: офис исполнителей и критиков. Для клавиатуры используйте список запусков рядом." role="img" />
+  }, [openTask, kind]);
+  useEffect(() => { engine.current?.sync(people, connected, plates); }, [people, plates, connected]);
+  return <div className="office-scene"><canvas id="office-canvas" ref={canvas} aria-label={kind === 'meet' ? 'Pixel Agents: переговорки критиков и исполнителей. Для клавиатуры используйте список встреч рядом.' : 'Pixel Agents: офис исполнителей. Для клавиатуры используйте список запусков рядом.'} role="img" />
     {!ready && <div className="office-loading">{error ? <><p>{error}</p><button onClick={retry}>Повторить загрузку</button></> : 'Загрузка Pixel Agents…'}</div>}</div>;
 }
+
+const busyWord = person => person.gender === 'F' ? 'занята' : 'занят';
+function deskPeople(desks, slots, floor) {
+  return desks.filter(a => Math.floor(slots.get(a.id) / SEATS_PER_FLOOR) === floor).map(a => {
+    const slot = slots.get(a.id), status = agentStatus(a);
+    return { key: a.id, taskId: a.taskId, palette: personPalette(a.employee, slot), seat: `seat-${slot % 20}`, label: agentLabel(a), tone: 'executor',
+      active: status.active, tool: null, attention: !status.active && (a.needsAttention || a.state !== 'Succeeded'), enter: [2 + slot % 20, 22], exit: [15 + slot % 5, 23] };
+  });
+}
+const icons = {
+  critic: { review: ['🔍', 'info'], question: ['?', 'info'], answered: ['⏳', 'info'], accepted: ['✓', 'good'], rework: ['↩', 'bad'] },
+  executor: { reply: ['💬', 'info'], answered: ['💬', 'info'], question: ['🤔', 'info'], accepted: ['✓', 'good'], rework: ['✗', 'bad'] }
+};
+function meetingPeople(meetings, rooms, floor, now) {
+  const people = [], plates = [];
+  for (const m of meetings) {
+    const room = rooms.get(m.id);
+    if (Math.floor(room / ROOMS_PER_FLOOR) !== floor) continue;
+    const g = roomGeometry(room % ROOMS_PER_FLOOR), corridor = g.corridor[1], final = finalPhase(m.phase), leave = final && now - m.at > VERDICT_MS;
+    for (const role of ['critic', 'executor']) {
+      const seat = role === 'critic' ? m.criticSeat : m.executorSeat, tile = role === 'critic' ? g.criticSeat : g.executorSeat;
+      if (!seat.person) continue;
+      if (!seat.present) {
+        plates.push({ key: `${m.id}:${role}`, taskId: m.taskId, tile, text: `${seat.person.name} · ${seat.busyWith ? busyWord(seat.person) : 'на другой встрече'}` });
+        continue;
+      }
+      const [icon, iconTone] = icons[role][m.phase] ?? [null, 'info'];
+      people.push({ key: `${m.id}:${role}`, taskId: m.taskId, palette: personPalette(seat.person, room), seat: `room-${room % ROOMS_PER_FLOOR}-${role}`,
+        label: seat.person.name, tone: role, active: !leave, tool: role === 'critic' ? 'Review' : null,
+        attention: m.phase === 'attention' && m.speaker === role, icon, iconTone,
+        enter: [g.doorCols[role === 'critic' ? 0 : 1], corridor], exit: leave ? [g.doorCols[role === 'critic' ? 0 : 1], corridor] : null });
+    }
+  }
+  return { people, plates };
+}
+
 export default function Office({ agents, boards, runtime, connected, openTask }) {
-  const [floor, setFloor] = useState(0), [retry, setRetry] = useState(0);
-  const allocation = useRef(new Map());
-  const slotted = useMemo(() => {
-    allocation.current = allocateSeats(allocation.current, agents);
-    return agents.map(a => ({ ...a, slot: allocation.current.get(a.id) }));
+  const [floorKey, setFloorKey] = useState('work:0'), [retry, setRetry] = useState(0), [staff, setStaff] = useState([]), [now, setNow] = useState(Date.now());
+  const deskAllocation = useRef(new Map()), roomAllocation = useRef(new Map());
+  useEffect(() => { api('staff').then(setStaff).catch(() => setStaff([])); }, []);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const layout = useMemo(() => {
+    const { desks, meetings } = placePeople(agents, buildMeetings(agents));
+    deskAllocation.current = allocateSeats(deskAllocation.current, desks);
+    roomAllocation.current = allocateSeats(roomAllocation.current, meetings);
+    return { desks, meetings, deskSlots: deskAllocation.current, roomSlots: roomAllocation.current,
+      floors: buildFloors(desks, deskAllocation.current, meetings, roomAllocation.current) };
   }, [agents]);
-  const floorCount = Math.max(1, ...slotted.map(a => Math.floor(a.slot / SEATS_PER_FLOOR) + 1));
-  const selected = Math.min(floor, floorCount - 1);
-  const visible = slotted.filter(a => Math.floor(a.slot / SEATS_PER_FLOOR) === selected);
+  const floor = layout.floors.find(f => f.key === floorKey) ?? layout.floors[0];
+  const scene = useMemo(() => floor.kind === 'meet' ? meetingPeople(layout.meetings, layout.roomSlots, floor.index, now)
+    : { people: deskPeople(layout.desks, layout.deskSlots, floor.index), plates: [] }, [layout, floor.kind, floor.index, floor.kind === 'meet' ? now : 0]);
+  const busy = new Map(agents.filter(a => a.state === 'Running' && a.employee).map(a => [a.employee.id, a]));
+  const visibleDesks = layout.desks.filter(a => floor.kind === 'work' && Math.floor(layout.deskSlots.get(a.id) / SEATS_PER_FLOOR) === floor.index);
+  const visibleMeetings = layout.meetings.filter(m => floor.kind === 'meet' && Math.floor(layout.roomSlots.get(m.id) / ROOMS_PER_FLOOR) === floor.index);
+  const boardName = id => boards.find(b => b.id === id)?.name;
   return <section className="office-page">
-    <div className="board-heading"><div><p className="eyebrow">PIXEL AGENTS · ЖИВАЯ КОМАНДА</p><h1>Команда в работе</h1><p className="muted">Исполнители и критики всех досок в одном пространстве.</p></div>
+    <div className="board-heading"><div><p className="eyebrow">PIXEL AGENTS · ЖИВАЯ КОМАНДА</p><h1>Команда в работе</h1><p className="muted">Исполнители работают за столами, ревью проходит в переговорках.</p></div>
       <div className="office-live"><span className={`live-dot ${connected ? '' : 'offline'}`} /><strong>{runtime.activeAgents}</strong><span>из {runtime.agentLimit ?? '—'} работают</span></div></div>
-    <div className="department-strip">{boards.map((b, i) => <div key={b.id}><span className="department-number">0{i + 1}</span><span>{b.name}</span><strong>{agents.filter(a => a.boardId === b.id && a.state === 'Running').length}</strong></div>)}</div>
+    <div className="department-strip">{boards.map((b, i) => <div key={b.id}><span className="department-number">{String(i + 1).padStart(2, '0')}</span><span>{b.name}</span><strong>{agents.filter(a => a.boardId === b.id && a.state === 'Running').length}</strong></div>)}</div>
     {!connected && <div className="notice error" role="alert">Связь потеряна. Показано последнее полученное состояние; анимация приостановлена.</div>}
     <div className="office-layout"><section className="office-stage"><div className="office-stage-head"><span><span className="live-dot" /> {connected ? 'Состояние запусков' : 'Последний снимок'}</span>
-      <div className="floor-picker" aria-label="Этажи">{Array.from({ length: floorCount }, (_, i) => <button key={i} className={i === selected ? 'active' : ''} aria-pressed={i === selected} onClick={() => setFloor(i)}>Этаж {i + 1}</button>)}</div></div>
-      <OfficeCanvas key={selected + ':' + retry} agents={visible} connected={connected} openTask={openTask} retry={() => setRetry(n => n + 1)} />
-      <div className="office-caption"><span>Нажмите на персонажа, чтобы открыть задачу</span><a href="/pixel-agents/LICENSE.txt" target="_blank" rel="noreferrer">Pixel Agents · MIT ↗</a></div>
+      <div className="floor-picker" aria-label="Этажи">{layout.floors.map(f => {
+        const label = f.kind === 'meet' ? `${f.people} из ${f.rooms} переговорок занято` : `${f.people} на этаже, ${f.busy} работают`;
+        return <button key={f.key} className={`${f.key === floor.key ? 'active' : ''} ${f.kind}`} aria-pressed={f.key === floor.key} onClick={() => setFloorKey(f.key)} title={label} aria-label={`${f.label}: ${label}`}>
+          {f.kind === 'meet' ? '💬 ' : ''}{f.label}{f.people > 0 && <span className={`floor-count ${f.attention ? 'alert' : f.busy ? 'live' : ''}`}>{f.people}</span>}</button>;
+      })}</div></div>
+      <OfficeCanvas key={floor.key + ':' + retry} kind={floor.kind} people={scene.people} plates={scene.plates} connected={connected} openTask={openTask} retry={() => setRetry(n => n + 1)} />
+      <div className="office-caption"><span>{floor.kind === 'meet' ? 'Критик (фиолетовая подпись) и исполнитель обсуждают задачу · нажмите, чтобы открыть' : 'Нажмите на персонажа, чтобы открыть задачу'}</span><a href="/pixel-agents/LICENSE.txt" target="_blank" rel="noreferrer">Pixel Agents · MIT ↗</a></div>
     </section>
-      <aside className="office-roster"><div className="section-heading"><div><p className="eyebrow">ЭТАЖ {selected + 1}</p><h2>Запуски <span className="count">{visible.length}</span></h2></div></div>
-        <div className="roster-list">{visible.map(agent => { const status = agentStatus(agent); return <button className="agent-row" key={agent.id} onClick={() => openTask(agent.taskId)}><span className={`agent-avatar ${agent.role === 'Critic' ? 'critic' : ''}`}>{agent.role === 'Critic' ? 'К' : 'И'}</span><span className="agent-info"><strong>{roles[agent.role]}</strong><small>{boards.find(b => b.id === agent.boardId)?.name} · {agent.taskId.slice(0, 8)}</small><span className="agent-task">{agent.title}</span><span className={`badge ${status.tone}`}>{status.label}{agent.runner === 'Mock' ? ' · Mock' : ''}</span></span><span className="agent-open">↗</span></button>; })}
-          {!visible.length && <div className="office-empty"><span>☕</span><h3>Пока тихо</h3><p>Когда сервис запустит задачу, её агент появится здесь и займёт компьютер.</p></div>}</div>
-        <p className="roster-note">Завершённые запуски видны ещё 45 секунд. Анимация отражает статус процесса; чтение файлов и вызовы инструментов Gigacode пока не отслеживаются.</p>
+      <aside className="office-roster">
+        {floor.kind === 'work' ? <>
+          <div className="section-heading"><div><p className="eyebrow">{floor.label.toUpperCase()}</p><h2>Запуски <span className="count">{visibleDesks.length}</span></h2></div></div>
+          <div className="roster-list">{visibleDesks.map(agent => { const status = agentStatus(agent); return <button className="agent-row" key={agent.id} onClick={() => openTask(agent.taskId)}>{agent.employee ? <span className="agent-avatar sprite"><StaffAvatar gender={agent.employee.gender} look={agent.employee.look} size={22} title={agent.employee.name} /></span> : <span className="agent-avatar">И</span>}<span className="agent-info"><strong>{agent.employee ? `${agent.employee.name} · ${roles[agent.role]}` : roles[agent.role]}</strong><small>{boardName(agent.boardId)} · {agent.taskId.slice(0, 8)}</small><span className="agent-task">{agent.title}</span><span className={`badge ${status.tone}`}>{status.label}{agent.runner === 'Mock' ? ' · Mock' : ''}</span></span><span className="agent-open">↗</span></button>; })}
+            {!visibleDesks.length && <div className="office-empty"><span>☕</span><h3>Пока тихо</h3><p>Когда сервис запустит задачу, исполнитель займёт компьютер на этом этаже.</p></div>}</div>
+        </> : <>
+          <div className="section-heading"><div><p className="eyebrow">{floor.label.toUpperCase()}</p><h2>Встречи <span className="count">{visibleMeetings.length} / {ROOMS_PER_FLOOR}</span></h2></div></div>
+          <div className="roster-list">{visibleMeetings.map(m => { const phase = meetingPhases[m.phase]; const room = layout.roomSlots.get(m.id) % ROOMS_PER_FLOOR + 1;
+            return <button className="agent-row" key={m.id} onClick={() => openTask(m.taskId)}>
+              <span className="meeting-faces">{[m.criticSeat, m.executorSeat].map((s, i) => s.person ? <StaffAvatar key={i} gender={s.person.gender} look={s.person.look} size={18} title={s.person.name} /> : <span key={i} className="agent-avatar">{i ? 'И' : 'К'}</span>)}</span>
+              <span className="agent-info"><strong>{m.critic?.name ?? 'Критик'} ↔ {m.executor?.name ?? 'исполнитель'}</strong><small>Переговорка {room} · {boardName(m.boardId)} · {m.taskId.slice(0, 8)}</small><span className="agent-task">{m.title}</span>
+                <span className={`badge ${phase.tone}`}>{phase.label}{m.runner === 'Mock' ? ' · Mock' : ''}</span>
+                {[m.criticSeat, m.executorSeat].filter(s => s.person && !s.present).map(s => <small key={s.person.id}>{s.person.name} {s.busyWith ? `${busyWord(s.person)} другой задачей` : 'на другой встрече'}</small>)}</span><span className="agent-open">↗</span></button>; })}
+            {!visibleMeetings.length && <div className="office-empty"><span>💬</span><h3>Переговорки свободны</h3><p>Когда критик начнёт ревью, он и исполнитель задачи придут сюда обсудить результат.</p></div>}</div>
+        </>}
+        {staff.length > 0 && <section className="staff-pool" aria-label="Команда"><div className="section-heading"><div><p className="eyebrow">ОБЩИЙ ПУЛ</p><h2>Команда <span className="count">{busy.size} / {staff.length}</span></h2></div></div>
+          {boards.map(b => { const members = staff.filter(m => m.boardId === b.id); return members.length > 0 && <div className="staff-group" key={b.id}><small>{b.name}</small><div className="staff-faces">{members.map(m => { const run = busy.get(m.id); return <button key={m.id} className={`staff-face ${run ? 'busy' : ''}`} title={`${m.name} — ${run ? `${roles[run.role]}, ${boardName(run.boardId)}: ${run.title}` : (m.gender === 'F' ? 'свободна' : 'свободен')}`} onClick={() => run && openTask(run.taskId)} disabled={!run}><StaffAvatar gender={m.gender} look={m.look} size={20} title={m.name} /><span>{m.name}</span></button>; })}</div></div>; })}
+          <p className="roster-note">Если профильные сотрудники заняты, задачу берёт свободный коллега с другой доски. Один сотрудник ведёт только один запуск.</p></section>}
+        <p className="roster-note">Завершённые запуски видны ещё 45 секунд. Этажи достраиваются автоматически: {SEATS_PER_FLOOR} рабочих мест или {ROOMS_PER_FLOOR} переговорок на этаж.</p>
       </aside></div>
   </section>;
 }

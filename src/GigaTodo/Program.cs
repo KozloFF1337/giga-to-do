@@ -17,6 +17,13 @@ builder.Services.AddSingleton<GigacodeAuthentication>();
 builder.Services.AddOptions<AttachmentOptions>().BindConfiguration("Attachments").Validate(AttachmentOptions.Valid, "Некорректные ограничения вложений").ValidateOnStart();
 builder.Services.AddSingleton<AttachmentStore>();
 builder.Services.AddSingleton(AgentCatalog.Default);
+builder.Services.AddSingleton(StaffCatalog.Default);
+builder.Services.AddScoped<StatsService>();
+builder.Services.AddScoped<ComparisonService>();
+// Statistics sources that the base project does not have: mocks by default (see docs/INTEGRATION_PLAN.md).
+var integrations = builder.Configuration.GetSection("Integrations").Get<IntegrationOptions>() ?? new IntegrationOptions();
+builder.Services.AddSingleton(StatsSources.From(integrations));
+builder.Services.AddSingleton<IModelCatalog>(integrations.Models == "Mock" ? new FixedModelCatalog() : throw new InvalidOperationException("Integrations:Models: в этой версии есть только Mock; в полной зарегистрируйте свой IModelCatalog"));
 builder.Services.AddSingleton<MockRunner>();
 builder.Services.AddSingleton<GigacodeRunner>();
 builder.Services.AddScoped<TaskService>();
@@ -50,7 +57,7 @@ app.MapGet("/api/health", async (Database db, CancellationToken ct) => Results.O
 app.MapGet("/api/agent-catalog", (AgentCatalog catalog) => new { catalog = catalog.Document, hash = catalog.Hash });
 app.MapGet("/api/agents", (AgentCatalog catalog) => catalog.Document.Profiles.Select(p => catalog.Configuration(p.BoardId, Enum.Parse<AgentRole>(p.Role))));
 app.MapGet("/api/boards", async (Database db, CancellationToken ct) => await db.Boards.AsNoTracking().OrderBy(b => b.Id == "analytics" ? 0 : b.Id == "frontend" ? 1 : b.Id == "backend" ? 2 : 3).ToArrayAsync(ct));
-app.MapPut("/api/boards/{id}", async (string id, BoardSettings r, Database db, TaskService service, CancellationToken ct) =>
+app.MapPut("/api/boards/{id}", async (string id, BoardSettings r, Database db, TaskService service, TimeProvider clock, CancellationToken ct) =>
 {
     if (r.ExecutorLimit is < 1 or > 100 || r.CriticLimit is < 1 or > 100 || r.ReworkLimit is < 1 or > 20) throw new RuleException("Лимиты: агенты 1–100, возвраты 1–20");
     if (r.ApprovalMode is not ("default" or "auto-edit" or "auto" or "plan")) throw new RuleException("Неизвестный режим подтверждений");
@@ -59,7 +66,13 @@ app.MapPut("/api/boards/{id}", async (string id, BoardSettings r, Database db, T
     if (board.Version != r.Version) throw new RuleException("Настройки изменились", 409);
     board.ExecutorLimit = r.ExecutorLimit; board.CriticLimit = r.CriticLimit; board.ReworkLimit = r.ReworkLimit;
     board.DefaultRepositoriesJson = Data.Pack(r.DefaultRepositories); board.ExecutorInstructions = r.ExecutorInstructions;
-    board.CriticInstructions = r.CriticInstructions; board.Model = r.Model; board.ApprovalMode = r.ApprovalMode; board.Version++;
+    board.CriticInstructions = r.CriticInstructions; board.Model = r.Model; board.ApprovalMode = r.ApprovalMode;
+    var compareModels = ModelComparison.Validate(r.CompareEnabled, r.CompareModels);
+    var compareJson = Data.Pack(compareModels);
+    if (compareJson != board.CompareModelsJson) board.CompareCursor = 0;
+    if (r.CompareEnabled && board.CompareSince is null) board.CompareSince = clock.GetUtcNow();
+    board.CompareEnabled = r.CompareEnabled; board.CompareModelsJson = compareJson;
+    board.Version++;
     await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return Results.Ok(board);
 });
 app.MapGet("/api/tasks", async (string boardId, Database db, CancellationToken ct) =>
@@ -149,6 +162,10 @@ app.MapPost("/api/schedules/{id:guid}/toggle", async (Guid id, VersionRequest r,
 app.MapGet("/api/schedules/{id:guid}/history", async (Guid id, Database db, CancellationToken ct) => await db.Slots.AsNoTracking().Where(s => s.ScheduleId == id).OrderByDescending(s => s.At).Take(100).ToArrayAsync(ct));
 app.MapGet("/api/runtime", async (RuntimeControl control, Microsoft.Extensions.Options.IOptions<RuntimeOptions> options, Database db, CancellationToken ct) => new { mode = control.Mode, executable = options.Value.Executable, publicUrl = options.Value.PublicUrl, wallTimeSeconds = options.Value.WallTimeSeconds, activeAgents = await db.Runs.CountAsync(r => r.State == RunState.Running, ct), agentLimit = options.Value.MaxConcurrentAgents });
 app.MapGet("/api/office", OfficeSnapshot.Read);
+app.MapGet("/api/staff", (StaffCatalog staff) => staff.Members);
+app.MapGet("/api/stats", (string? period, string? date, string? from, string? to, string? board, bool? withoutPr, StatsService stats, CancellationToken ct) => stats.Read(period ?? "week", date, board, withoutPr ?? true, ct, from, to));
+app.MapGet("/api/compare", (string? board, string? period, string? date, string? from, string? to, bool? withoutPr, ComparisonService compare, CancellationToken ct) => compare.Read(board, period ?? "week", date, from, to, withoutPr ?? true, ct));
+app.MapGet("/api/models", async (IModelCatalog models, CancellationToken ct) => new { models = await models.List(ct) });
 app.MapGet("/api/runtime/authentication", (GigacodeAuthentication authentication, HttpContext http) =>
 {
     http.Response.Headers.CacheControl = "no-store";

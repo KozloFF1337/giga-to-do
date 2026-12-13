@@ -4,13 +4,15 @@ import { DependencyBadge, Modal } from './ui.jsx';
 import { ScheduleHistory, Settings, TaskForm } from './Forms.jsx';
 import { TaskDetail } from './TaskDetail.jsx';
 const Office = lazy(() => import('./Office.jsx'));
+const Statistics = lazy(() => import('./Statistics.jsx'));
+const Comparison = lazy(() => import('./Comparison.jsx'));
 const empty = { boards: [], tasks: [], schedules: [], options: [], office: [], runtime: { mode: 'Disabled', activeAgents: 0, agentLimit: null } };
 function remembered(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } }
 function remember(key, value) { try { localStorage.setItem(key, value); } catch { /* storage is optional */ } }
 
 export default function App() {
   const [boardId, setBoardId] = useState(() => remembered('board', 'analytics'));
-  const [view, setView] = useState(() => remembered('view', 'board') === 'office' ? 'office' : 'board');
+  const [view, setView] = useState(() => { const v = remembered('view', 'board'); return ['office', 'stats', 'compare'].includes(v) ? v : 'board'; });
   const [data, setData] = useState(empty);
   const [connection, setConnection] = useState('Подключение…');
   const [modal, setModal] = useState(null);
@@ -49,6 +51,8 @@ export default function App() {
     return () => { controller.abort(); events.close(); clearInterval(timer); };
   }, [boardId, refreshTick]);
   const board = data.boards.find(b => b.id === boardId);
+  // The comparison tab appears once comparison was enabled on any board and stays for its history.
+  const hasComparison = data.boards.some(b => b.compareSince);
   const openTask = useCallback(id => setModal({ type: 'task', id }), []);
   const close = useCallback(() => setModal(null), []);
   const switchView = value => { setView(value); remember('view', value); };
@@ -92,13 +96,13 @@ export default function App() {
   const titles = { task: 'Задача', new: 'Новая задача', schedule: modal?.schedule ? 'Изменить повторение' : 'Повторяющаяся задача', settings: 'Настройки · ' + modal?.board?.name, history: 'История повторений' };
   return <>
     <header className="topbar"><a className="brand" href="/"><span className="brand-mark">G<span>·</span></span> Giga To Do</a><span className="subtitle">AGENT WORKSPACE</span>
-      <div className="view-switch" aria-label="Представление"><button className={view === 'board' ? 'active' : ''} aria-pressed={view === 'board'} onClick={() => switchView('board')}>▦ Доски</button><button className={view === 'office' ? 'active' : ''} aria-pressed={view === 'office'} onClick={() => switchView('office')}>▧ Офис</button></div>
+      <div className="view-switch" aria-label="Представление"><button className={view === 'board' ? 'active' : ''} aria-pressed={view === 'board'} onClick={() => switchView('board')}>▦ Доски</button><button className={view === 'office' ? 'active' : ''} aria-pressed={view === 'office'} onClick={() => switchView('office')}>▧ Офис</button><button className={view === 'stats' ? 'active' : ''} aria-pressed={view === 'stats'} onClick={() => switchView('stats')}>▤ Статистика</button>{hasComparison && <button className={view === 'compare' ? 'active' : ''} aria-pressed={view === 'compare'} onClick={() => switchView('compare')}>⚖ Сравнительный анализ</button>}</div>
       <div className="runtime"><span id="connection" className={`connection ${connection === 'Подключено' ? '' : 'offline'}`}>● {connection}</span><span className="agent-meter">Агенты <strong id="agent-count">{data.runtime.activeAgents} / {data.runtime.agentLimit ?? '—'}</strong></span>
         <label htmlFor="runner">Исполнение <select id="runner" value={data.runtime.mode} disabled={changingMode || !board} onChange={e => modeChanged(e.target.value)}><option value="Disabled">Выключено</option><option value="Mock">Тестовый режим</option><option value="Gigacode">Gigacode</option></select></label></div>
     </header>
     <main>
       <div id="mode-warning" className="notice" hidden={data.runtime.mode === 'Gigacode'}>{data.runtime.mode === 'Mock' ? 'Тестовый режим: карточки проходят стадии автоматически. Реальная работа и проверки не выполняются.' : 'Исполнение выключено. Готовьте задачи и расписания — команда начнёт работу после включения.'}</div>
-      {view === 'office' ? <Suspense fallback={<div className="empty">Загрузка офиса…</div>}><Office agents={data.office} boards={data.boards} runtime={data.runtime} connected={connection === 'Подключено'} openTask={openTask} /></Suspense> : <>
+      {view === 'compare' && hasComparison ? <Suspense fallback={<div className="empty">Загрузка сравнения…</div>}><Comparison boards={data.boards} /></Suspense> : view === 'stats' ? <Suspense fallback={<div className="empty">Загрузка статистики…</div>}><Statistics boards={data.boards} /></Suspense> : view === 'office' ? <Suspense fallback={<div className="empty">Загрузка офиса…</div>}><Office agents={data.office} boards={data.boards} runtime={data.runtime} connected={connection === 'Подключено'} openTask={openTask} /></Suspense> : <>
         <nav id="boards" aria-label="Доски">{data.boards.map((b, i) => <button key={b.id} data-board={b.id} className={b.id === boardId ? 'active' : ''} aria-pressed={b.id === boardId} onClick={() => switchBoard(b.id)}><span className="tab-number" aria-hidden="true">0{i + 1}</span>{b.name}</button>)}</nav>
         <section className="board-heading"><div><p className="eyebrow">ВАША КОМАНДА · ОДНО ПРОСТРАНСТВО</p><h1 id="board-title">{board?.name || 'Задачи'}</h1><p className="muted">Вы задаёте приоритет — агенты делают остальное.</p></div>
           <div className="toolbar"><button id="settings" className="secondary" disabled={!board} onClick={() => setModal({ type: 'settings', board })}>Настройки доски</button><button id="new-task" disabled={!board} onClick={() => setModal({ type: 'new', board })}>＋ Новая задача</button></div></section>

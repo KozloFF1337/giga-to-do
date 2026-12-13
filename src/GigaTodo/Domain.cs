@@ -20,6 +20,12 @@ public sealed class Board
     public string CriticInstructions { get; set; } = "";
     public string Model { get; set; } = "";
     public string ApprovalMode { get; set; } = "default";
+    // Model comparison (A/B): when enabled, each new task is pinned to the next model of the
+    // weighted sequence; executor, replies and critic of that task all run on it.
+    public bool CompareEnabled { get; set; }
+    public string CompareModelsJson { get; set; } = "[]";
+    public long CompareCursor { get; set; }
+    public DateTimeOffset? CompareSince { get; set; }
     public long Version { get; set; }
 }
 
@@ -52,6 +58,8 @@ public sealed class WorkItem
     public string? CriticSession { get; set; }
     public AgentRole? PendingRole { get; set; }
     public Guid? ActiveRunId { get; set; }
+    public string? ExecutorEmployeeId { get; set; }
+    public string? CompareModel { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -70,6 +78,13 @@ public sealed class AgentRun
     public string Runner { get; set; } = "";
     public string ProfileJson { get; set; } = "{}";
     public string? PendingResultJson { get; set; }
+    // Staff member (AgentConfig/staff.json) and statistics captured for the run.
+    public string? EmployeeId { get; set; }
+    public string Model { get; set; } = "";
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+    public long CachedTokens { get; set; }
+    public long TotalTokens { get; set; }
 }
 
 public sealed class TaskEvent
@@ -126,13 +141,17 @@ public sealed record LinkSpec(string Title, string Url, string Description = "")
 public sealed record ArtifactSpec(string Title, string Path);
 public sealed record CreateTaskRequest(string Prompt, string? BoardId = null, string? Title = null, string Criteria = "", bool HumanReview = false, string? Source = null, RepositorySpec[]? Repositories = null, LinkSpec[]? Links = null, Guid[]? DependencyIds = null, Guid[]? AttachmentIds = null);
 public sealed record AttachmentRequest(long Version, Guid[] AttachmentIds);
-public sealed record TaskResult(string Outcome, string Summary, LinkSpec[]? Links = null, ArtifactSpec[]? Artifacts = null, string[]? Checks = null);
+public sealed record TaskResult(string Outcome, string Summary, LinkSpec[]? Links = null, ArtifactSpec[]? Artifacts = null, string[]? Checks = null, BitbucketActivity? Bitbucket = null);
+// Self-reported by the agent; the backend has no Bitbucket integration.
+public sealed record BitbucketActivity(int PullRequests = 0, int Comments = 0, int Tasks = 0);
 public sealed record DependencyRequest(long Version, Guid[] DependencyIds);
 public sealed record VersionRequest(long Version);
 public sealed record ReviewRequest(long Version, bool Accepted, string Comment);
 public sealed record MessageRequest(long Version, string Text, string Target = "Executor");
 public sealed record ReorderRequest(string BoardId, Stage Stage, Guid[] Ids);
-public sealed record BoardSettings(long Version, int ExecutorLimit, int CriticLimit, int ReworkLimit, RepositorySpec[] DefaultRepositories, string ExecutorInstructions, string CriticInstructions, string Model, string ApprovalMode);
+public sealed record BoardSettings(long Version, int ExecutorLimit, int CriticLimit, int ReworkLimit, RepositorySpec[] DefaultRepositories, string ExecutorInstructions, string CriticInstructions, string Model, string ApprovalMode,
+    bool CompareEnabled = false, ModelShare[]? CompareModels = null);
+public sealed record ModelShare(string Model, int Weight);
 public sealed record ScheduleRequest(string BoardId, string Prompt, int DaysInterval, int HoursInterval, int[] Days, DateTimeOffset StartAt, string TimeZone = "Europe/Moscow", string? Title = null, bool HumanReview = false, RepositorySpec[]? Repositories = null, LinkSpec[]? Links = null, string Criteria = "", string? Source = null, Guid[]? DependencyIds = null, Guid[]? AttachmentIds = null);
 
 public sealed class Attachment

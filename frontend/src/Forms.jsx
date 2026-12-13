@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, date, days, formRequest, localDate, parse } from './api.js';
 import { Dependencies, Field, Select } from './ui.jsx';
 import { AttachmentPicker } from './Attachments.jsx';
 import { AuthenticationSettings } from './AuthenticationSettings.jsx';
+import { modelCycle } from './compare-model.js';
 
 export function TaskForm({ board, boards, options, schedule, recurring, close, saved, notify }) {
   const ref = useRef(null);
@@ -60,7 +61,43 @@ function Repository({ value, remove }) {
     <Field label="API стенда" name="repoApi" value={value.apiUrl} /><Field label="Ссылка на дизайн" name="repoDesign" value={value.designUrl} />
     <button type="button" className="danger small" onClick={remove}>Убрать</button></div>;
 }
+// Model comparison (A/B) block of board settings: models from the catalog and their task shares.
+function ModelCompare({ board, value, onChange, notify }) {
+  const [catalog, setCatalog] = useState([]);
+  useEffect(() => { api('models').then(r => setCatalog(r.models)).catch(error => notify(error.message)); }, [notify]);
+  const { enabled, models } = value;
+  const set = patch => onChange({ ...value, ...patch });
+  const update = (i, patch) => set({ models: models.map((m, j) => j === i ? { ...m, ...patch } : m) });
+  const options = name => [...new Set([...catalog, ...(name ? [name] : [])])];
+  const free = catalog.filter(m => !models.some(x => x.model === m));
+  const add = () => set({ models: [...models, { model: free[0] ?? '', weight: 1 }] });
+  // First enable: start with the board's own model (if it is in the catalog) against the next one, 1:1.
+  const toggle = on => {
+    if (!on || models.length >= 2) return set({ enabled: on });
+    const first = catalog.includes(board.model) ? board.model : catalog[0];
+    set({ enabled: true, models: [first, catalog.find(m => m !== first)].filter(Boolean).map(model => ({ model, weight: 1 })) });
+  };
+  const cycle = modelCycle(models);
+  const total = models.reduce((sum, m) => sum + (m.weight || 0), 0);
+  return <fieldset className="model-compare">
+    <legend>Сравнение моделей</legend>
+    <label className="check"><input type="checkbox" checked={enabled} onChange={e => toggle(e.target.checked)} /> Включить на этой доске</label>
+    <p className="muted">Каждая новая задача по очереди получает следующую модель. Исполнитель, ответы и критик задачи работают на одной модели — они проверяются вместе. Уже начатые задачи модель не меняют. Результаты — во вкладке «Сравнительный анализ».</p>
+    {enabled && <>
+      <div className="compare-rows">{models.map((m, i) => <div key={i} className="compare-row">
+        <label>Модель <select value={m.model} onChange={e => update(i, { model: e.target.value })}>{options(m.model).map(o => <option key={o} value={o} disabled={o !== m.model && models.some(x => x.model === o)}>{o}</option>)}</select></label>
+        <label>Доля <input type="number" min="1" max="10" value={m.weight} onChange={e => update(i, { weight: Math.max(1, Math.min(10, Number(e.target.value) || 1)) })} /></label>
+        <span className="muted">{total ? Math.round(100 * m.weight / total) : 0}% задач</span>
+        <button type="button" className="danger small" disabled={models.length <= 2} onClick={() => set({ models: models.filter((_, j) => j !== i) })}>Убрать</button>
+      </div>)}</div>
+      <button type="button" className="secondary small" disabled={!free.length || models.length >= 6} onClick={add}>＋ Модель</button>
+      {cycle.length > 0 && <p className="muted">Порядок: {cycle.join(' → ')} → … (повторяется)</p>}
+    </>}
+  </fieldset>;
+}
+
 export function Settings({ board, close, saved, notify }) {
+  const [compare, setCompare] = useState(() => ({ enabled: !!board.compareEnabled, models: parse(board.compareModelsJson) }));
   const [repos, setRepos] = useState(() => parse(board.defaultRepositoriesJson).map(r => ({ ...r, key: crypto.randomUUID() })));
   const [catalog, setCatalog] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -72,7 +109,7 @@ export function Settings({ board, close, saved, notify }) {
       return { path: get('repoPath'), baseBranch: get('repoBase'), frontendCommand: get('repoCommand'), localUrl: get('repoLocal'), apiUrl: get('repoApi'), designUrl: get('repoDesign') };
     });
     try {
-      await api('boards/' + board.id, 'PUT', { version: board.version, executorLimit: Number(f.get('executorLimit')), criticLimit: Number(f.get('criticLimit')), reworkLimit: Number(f.get('reworkLimit')), model: f.get('model'), approvalMode: f.get('approvalMode'), executorInstructions: f.get('executorInstructions'), criticInstructions: f.get('criticInstructions'), defaultRepositories });
+      await api('boards/' + board.id, 'PUT', { version: board.version, executorLimit: Number(f.get('executorLimit')), criticLimit: Number(f.get('criticLimit')), reworkLimit: Number(f.get('reworkLimit')), model: f.get('model'), approvalMode: f.get('approvalMode'), compareEnabled: compare.enabled, compareModels: compare.models, executorInstructions: f.get('executorInstructions'), criticInstructions: f.get('criticInstructions'), defaultRepositories });
       saved(); close(); notify('Настройки сохранены');
     } catch (error) { notify(error.message); } finally { setBusy(false); }
   }
@@ -88,6 +125,7 @@ export function Settings({ board, close, saved, notify }) {
       <Field label="Критики" name="criticLimit" value={board.criticLimit} type="number" min="1" max="100" required />
       <Field label="Лимит возвратов" name="reworkLimit" value={board.reworkLimit} type="number" min="1" max="20" required />
       <Field label="Модель · пусто — настройки Gigacode" name="model" value={board.model} /></div>
+    <ModelCompare board={board} value={compare} onChange={setCompare} notify={notify} />
     <Select label="Режим подтверждений Gigacode" name="approvalMode" value={board.approvalMode}>{['default', 'auto-edit', 'auto', 'plan'].map(m => <option key={m}>{m}</option>)}</Select>
     <p className="muted">Headless требует заранее настроенных разрешений. AUTO доступен не во всех окружениях.</p>
     <Field label="Инструкции исполнителя" name="executorInstructions" value={board.executorInstructions} area />

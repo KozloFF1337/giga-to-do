@@ -1,0 +1,208 @@
+{
+ "version": "1",
+ "staff": [
+  {
+   "id": "anna",
+   "name": "Анна",
+   "gender": "F",
+   "boardId": "analytics",
+   "look": 0
+  },
+  {
+   "id": "ilya",
+   "name": "Илья",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 0
+  },
+  {
+   "id": "mihail",
+   "name": "Михаил",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 1
+  },
+  {
+   "id": "sergey",
+   "name": "Сергей",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 2
+  },
+  {
+   "id": "oleg",
+   "name": "Олег",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 3
+  },
+  {
+   "id": "pavel",
+   "name": "Павел",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 4
+  },
+  {
+   "id": "roman",
+   "name": "Роман",
+   "gender": "M",
+   "boardId": "analytics",
+   "look": 5
+  },
+  {
+   "id": "mariya",
+   "name": "Мария",
+   "gender": "F",
+   "boardId": "frontend",
+   "look": 1
+  },
+  {
+   "id": "artem",
+   "name": "Артём",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 6
+  },
+  {
+   "id": "kirill",
+   "name": "Кирилл",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 7
+  },
+  {
+   "id": "nikita",
+   "name": "Никита",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 8
+  },
+  {
+   "id": "denis",
+   "name": "Денис",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 9
+  },
+  {
+   "id": "gleb",
+   "name": "Глеб",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 10
+  },
+  {
+   "id": "timur",
+   "name": "Тимур",
+   "gender": "M",
+   "boardId": "frontend",
+   "look": 11
+  },
+  {
+   "id": "aleksey",
+   "name": "Алексей",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 12
+  },
+  {
+   "id": "dmitriy",
+   "name": "Дмитрий",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 13
+  },
+  {
+   "id": "ivan",
+   "name": "Иван",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 14
+  },
+  {
+   "id": "maksim",
+   "name": "Максим",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 15
+  },
+  {
+   "id": "andrey",
+   "name": "Андрей",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 16
+  },
+  {
+   "id": "egor",
+   "name": "Егор",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 17
+  },
+  {
+   "id": "vladimir",
+   "name": "Владимир",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 18
+  },
+  {
+   "id": "fedor",
+   "name": "Фёдор",
+   "gender": "M",
+   "boardId": "backend",
+   "look": 19
+  },
+  {
+   "id": "elena",
+   "name": "Елена",
+   "gender": "F",
+   "boardId": "testing",
+   "look": 2
+  },
+  {
+   "id": "stepan",
+   "name": "Степан",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 20
+  },
+  {
+   "id": "konstantin",
+   "name": "Константин",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 21
+  },
+  {
+   "id": "grigoriy",
+   "name": "Григорий",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 22
+  },
+  {
+   "id": "boris",
+   "name": "Борис",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 23
+  },
+  {
+   "id": "leonid",
+   "name": "Леонид",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 24
+  },
+  {
+   "id": "viktor",
+   "name": "Виктор",
+   "gender": "M",
+   "boardId": "testing",
+   "look": 25
+  }
+ ]
+}

@@ -18,6 +18,8 @@ public sealed class Database(DbContextOptions<Database> options) : DbContext(opt
     public DbSet<ScheduleSlot> Slots => Set<ScheduleSlot>();
     public DbSet<ResourceLease> Resources => Set<ResourceLease>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<RunStat> RunStats => Set<RunStat>();
+    public DbSet<ReviewStat> ReviewStats => Set<ReviewStat>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -29,6 +31,11 @@ public sealed class Database(DbContextOptions<Database> options) : DbContext(opt
         model.Entity<ScheduleSlot>().ToTable("slots");
         model.Entity<ResourceLease>().ToTable("resources").HasKey(r => r.Name);
         model.Entity<Attachment>().ToTable("attachments");
+        model.Entity<RunStat>().ToTable("run_stats").HasKey(r => r.RunId);
+        model.Entity<RunStat>().HasIndex(r => new { r.BoardId, r.Compare });
+        model.Entity<RunStat>().HasIndex(r => r.FinishedAt);
+        model.Entity<ReviewStat>().ToTable("review_stats").HasIndex(r => r.At);
+        model.Entity<AgentRun>().HasIndex(r => new { r.EmployeeId, r.State });
         model.Entity<WorkItem>().HasIndex(t => t.DedupeKey).IsUnique();
         model.Entity<WorkItem>().HasIndex(t => new { t.BoardId, t.Stage, t.Position });
         model.Entity<AgentRun>().HasIndex(r => r.TokenHash).IsUnique();
