@@ -65,3 +65,5 @@ dialog{padding:0;width:min(780px,calc(100vw - 32px));max-height:90vh;border:1px 
 .compare-bars .bar-group .bar{flex:1;max-width:12px;border-radius:4px 4px 0 0}
 .compare-bars .bar-slot:hover .bar{filter:brightness(.9)}
 .day-pager{display:flex;align-items:center;gap:12px;padding:0 22px 14px;flex-wrap:wrap}
+.floor-picker button.beach{color:#a7782f}.floor-count.rest{background:#f6e7c4;color:#8a6420}
+.agent-row.resting{cursor:default}

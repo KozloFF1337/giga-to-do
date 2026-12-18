@@ -105,3 +105,30 @@ export function roomGeometry(k) {
     executorSeat: [col + 4, row + 4], criticSeat: [col + 4, row + 8]
   };
 }
+
+// Beach: staff members without work relax until a task arrives. Each resting person takes the
+// next free spot; spot order mixes activities so even a few people make a lively beach.
+export const SEA_ROWS = 7;
+export const beachActivities = {
+  volley: 'Играет в волейбол', swim: 'Купается', surf: 'Серфит', lounge: 'Загорает',
+  bar: 'Сидит в баре', castle: 'Строит замок из песка', walk: 'Гуляет у моря'
+};
+const SPOT_ORDER = ['volley', 'volley', 'swim', 'lounge', 'bar', 'volley', 'volley', 'castle', 'walk', 'surf',
+  'swim', 'lounge', 'bar', 'castle', 'walk', 'swim', 'lounge', 'bar', 'lounge', 'swim',
+  'walk', 'lounge', 'lounge', 'swim', 'lounge', 'lounge', 'walk', 'walk', 'swim', 'walk'];
+export const BEACH_SPOTS = SPOT_ORDER.length;
+// Spot i → activity and its index within that activity (0-based).
+export function beachSpot(i) {
+  const activity = SPOT_ORDER[i];
+  return { activity, index: SPOT_ORDER.slice(0, i).filter(a => a === activity).length };
+}
+// Who rests: everyone in the pool who is not running a task, not at a desk (finished runs stay ~45 s)
+// and not sitting in a meeting that is still going on.
+export function restingStaff(staff, agents, meetings, now, verdictMs) {
+  const away = new Set(agents.filter(a => a.employee && (a.state === 'Running' || a.role === 'Executor')).map(a => a.employee.id));
+  for (const m of meetings) {
+    if (finalPhase(m.phase) && now - m.at > verdictMs) continue;
+    for (const seat of [m.criticSeat, m.executorSeat]) if (seat.person && seat.present) away.add(seat.person.id);
+  }
+  return staff.filter(m => !away.has(m.id));
+}

@@ -63,3 +63,34 @@ test('a full meeting floor builds another one; work floors grow separately', () 
   assert.equal(floors[2].people, ROOMS_PER_FLOOR); assert.equal(floors[3].people, 1);
   assert.deepEqual(buildFloors([], new Map(), [], new Map()).map(f => f.key), ['work:0', 'meet:0']);
 });
+
+import { restingStaff, beachSpot, beachActivities, BEACH_SPOTS } from '../src/office-model.js';
+test('free staff rest on the beach; workers and meeting participants do not', () => {
+  const p = (id, name) => ({ id, name, gender: 'M', look: 0, boardId: 'backend' });
+  const staff = [p('a', 'Анна'), p('b', 'Борис'), p('c', 'Вера'), p('d', 'Гена'), p('e', 'Дима')];
+  const agents = [
+    { id: 'r1', taskId: 't1', role: 'Executor', state: 'Running', employee: staff[0] },
+    { id: 'r2', taskId: 't2', role: 'Executor', state: 'Succeeded', employee: staff[1] }, // walking out of the office
+    { id: 'r3', taskId: 't3', role: 'Critic', state: 'Succeeded', employee: staff[4] }
+  ];
+  const seat = (person, present) => ({ person, present });
+  const meetings = [
+    { phase: 'review', at: 0, criticSeat: seat(staff[2], true), executorSeat: seat(staff[0], false) },
+    { phase: 'accepted', at: 0, criticSeat: seat(staff[4], true), executorSeat: seat(null, false) }
+  ];
+  const resting = restingStaff(staff, agents, meetings, 10_000, 4000).map(m => m.name);
+  assert.deepEqual(resting, ['Гена', 'Дима']); // Дима's meeting ended more than 4 s ago
+  assert.deepEqual(restingStaff(staff, agents, meetings, 1000, 4000).map(m => m.name), ['Гена']);
+});
+test('beach spots mix activities and cover the whole pool', () => {
+  assert.ok(BEACH_SPOTS >= 29);
+  const first = Array.from({ length: 6 }, (_, i) => beachSpot(i).activity);
+  assert.ok(new Set(first).size >= 4); // a few people already do different things
+  const counts = {};
+  for (let i = 0; i < BEACH_SPOTS; i++) {
+    const { activity, index } = beachSpot(i);
+    assert.ok(activity in beachActivities);
+    assert.equal(index, counts[activity] ?? 0); counts[activity] = index + 1;
+  }
+  assert.equal(counts.volley, 4); assert.equal(counts.surf, 1);
+});
