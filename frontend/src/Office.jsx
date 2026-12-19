@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { agentLabel, agentStatus, allocateSeats, buildFloors, buildMeetings, beachActivities, beachSpot, BEACH_SPOTS, finalPhase, meetingPhases, placePeople, restingStaff, roles, roomGeometry, ROOMS_PER_FLOOR, SEATS_PER_FLOOR } from './office-model.js';
+import { agentLabel, agentStatus, allocateSeats, buildFloors, buildMeetings, beachLabel, BEACH_SPOTS, finalPhase, meetingPhases, placePeople, restingStaff, roles, roomGeometry, ROOMS_PER_FLOOR, SEATS_PER_FLOOR } from './office-model.js';
 import { api } from './api.js';
 import { StaffAvatar } from './StaffAvatar.jsx';
 import { loadPixelAssets, mountOffice, personPalette } from './pixel-engine.ts';
@@ -79,7 +79,7 @@ export default function Office({ agents, boards, runtime, connected, openTask })
   const beach = useMemo(() => {
     loungerAllocation.current = allocateSeats(loungerAllocation.current, resting.map(m => ({ id: m.id })));
     return resting.map(m => ({ member: m, spot: loungerAllocation.current.get(m.id) })).filter(r => r.spot < BEACH_SPOTS)
-      .map(r => ({ key: r.member.id, palette: personPalette(r.member, 0), label: r.member.name, spot: r.spot, member: r.member, activity: beachActivities[beachSpot(r.spot).activity] }));
+      .map(r => ({ key: r.member.id, palette: personPalette(r.member, 0), label: r.member.name, spot: r.spot, member: r.member, activity: beachLabel(r.spot) }));
   }, [restingKey, staff]); // eslint-disable-line react-hooks/exhaustive-deps
   const floors = staff.length ? [...layout.floors, { key: 'beach', kind: 'beach', index: 0, label: 'Пляж', people: beach.length, busy: 0, attention: 0 }] : layout.floors;
   const floor = floors.find(f => f.key === floorKey) ?? floors[0];
@@ -98,7 +98,7 @@ export default function Office({ agents, boards, runtime, connected, openTask })
       <div className="floor-picker" aria-label="Этажи">{floors.map(f => {
         const label = f.kind === 'beach' ? `${f.people} отдыхают` : f.kind === 'meet' ? `${f.people} из ${f.rooms} переговорок занято` : `${f.people} на этаже, ${f.busy} работают`;
         return <button key={f.key} className={`${f.key === floor.key ? 'active' : ''} ${f.kind}`} aria-pressed={f.key === floor.key} onClick={() => setFloorKey(f.key)} title={label} aria-label={`${f.label}: ${label}`}>
-          {f.kind === 'meet' ? '💬 ' : f.kind === 'beach' ? '🏖 ' : ''}{f.label}{f.people > 0 && <span className={`floor-count ${f.attention ? 'alert' : f.busy ? 'live' : f.kind === 'beach' ? 'rest' : ''}`}>{f.people}</span>}</button>;
+          {f.kind !== 'work' && <span className="floor-icon" aria-hidden="true">{f.kind === 'meet' ? '💬' : '🏖️'}</span>}{f.label}{f.people > 0 && <span className={`floor-count ${f.attention ? 'alert' : f.busy ? 'live' : f.kind === 'beach' ? 'rest' : ''}`}>{f.people}</span>}</button>;
       })}</div></div>
       <OfficeCanvas key={floor.key + ':' + retry} kind={floor.kind} people={scene.people} plates={scene.plates} resting={beach} connected={connected} openTask={openTask} retry={() => setRetry(n => n + 1)} />
       <div className="office-caption"><span>{floor.kind === 'beach' ? 'Свободные сотрудники развлекаются на пляже, пока для них не появится задача' : floor.kind === 'meet' ? 'Критик (фиолетовая подпись) и исполнитель обсуждают задачу · нажмите, чтобы открыть' : 'Нажмите на персонажа, чтобы открыть задачу'}</span><a href="/pixel-agents/LICENSE.txt" target="_blank" rel="noreferrer">Pixel Agents · MIT ↗</a></div>
@@ -108,7 +108,7 @@ export default function Office({ agents, boards, runtime, connected, openTask })
           <div className="section-heading"><div><p className="eyebrow">ЗОНА ОТДЫХА</p><h2>Отдыхают <span className="count">{beach.length} / {staff.length}</span></h2></div></div>
           <div className="roster-list">{beach.map(r => <div className="agent-row resting" key={r.key}><span className="agent-avatar sprite"><StaffAvatar gender={r.member.gender} look={r.member.look} size={22} title={r.member.name} /></span>
             <span className="agent-info"><strong>{r.member.name}</strong><small>{boardName(r.member.boardId)}</small><span className="agent-task">{r.activity}</span><span className="badge">Ждёт задачу</span></span></div>)}
-            {!beach.length && <div className="office-empty"><span>🏖</span><h3>Пляж пуст</h3><p>Все сотрудники заняты. Освободившиеся придут сюда поиграть в волейбол, искупаться или посидеть в баре.</p></div>}</div>
+            {!beach.length && <div className="office-empty"><span>🏖️</span><h3>Пляж пуст</h3><p>Все сотрудники заняты. Освободившиеся придут сюда поиграть в волейбол, искупаться или посидеть в баре.</p></div>}</div>
         </> : floor.kind === 'work' ? <>
           <div className="section-heading"><div><p className="eyebrow">{floor.label.toUpperCase()}</p><h2>Запуски <span className="count">{visibleDesks.length}</span></h2></div></div>
           <div className="roster-list">{visibleDesks.map(agent => { const status = agentStatus(agent); return <button className="agent-row" key={agent.id} onClick={() => openTask(agent.taskId)}>{agent.employee ? <span className="agent-avatar sprite"><StaffAvatar gender={agent.employee.gender} look={agent.employee.look} size={22} title={agent.employee.name} /></span> : <span className="agent-avatar">И</span>}<span className="agent-info"><strong>{agent.employee ? `${agent.employee.name} · ${roles[agent.role]}` : roles[agent.role]}</strong><small>{boardName(agent.boardId)} · {agent.taskId.slice(0, 8)}</small><span className="agent-task">{agent.title}</span><span className={`badge ${status.tone}`}>{status.label}{agent.runner === 'Mock' ? ' · Mock' : ''}</span></span><span className="agent-open">↗</span></button>; })}

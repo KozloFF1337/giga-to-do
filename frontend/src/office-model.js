@@ -110,9 +110,13 @@ export function roomGeometry(k) {
 // next free spot; spot order mixes activities so even a few people make a lively beach.
 export const SEA_ROWS = 7;
 export const beachActivities = {
-  volley: 'Играет в волейбол', swim: 'Купается', surf: 'Серфит', lounge: 'Загорает',
-  bar: 'Сидит в баре', castle: 'Строит замок из песка', walk: 'Гуляет у моря'
+  volley: 'Играет в волейбол', swim: 'Плавает с трубкой', surf: 'Серфит', lounge: 'Загорает',
+  bar: 'Сидит в баре', castle: 'Строит замок из песка', walk: 'Занимается своим хобби'
 };
+// People who used to just stroll each have a hobby; the index is the one within 'walk'.
+const HOBBIES = ['frisbee', 'console', 'yoga', 'treasure', 'console', 'yoga'];
+const hobbyLabels = { frisbee: 'Играет во фрисби с собакой', console: 'Играет в приставку', yoga: 'Занимается йогой', treasure: 'Ищет клад' };
+export const hobbyOf = index => HOBBIES[index % HOBBIES.length];
 const SPOT_ORDER = ['volley', 'volley', 'swim', 'lounge', 'bar', 'volley', 'volley', 'castle', 'walk', 'surf',
   'swim', 'lounge', 'bar', 'castle', 'walk', 'swim', 'lounge', 'bar', 'lounge', 'swim',
   'walk', 'lounge', 'lounge', 'swim', 'lounge', 'lounge', 'walk', 'walk', 'swim', 'walk'];
@@ -121,6 +125,29 @@ export const BEACH_SPOTS = SPOT_ORDER.length;
 export function beachSpot(i) {
   const activity = SPOT_ORDER[i];
   return { activity, index: SPOT_ORDER.slice(0, i).filter(a => a === activity).length };
+}
+// Every third swimmer lies on an inflatable mattress, the others snorkel.
+export const onMattress = index => index % 3 === 1;
+// Loungers 2–5 are the two middle pairs: people there sit and play cards, the rest sunbathe.
+export const playsCards = index => index >= 2 && index <= 5;
+export function beachLabel(i) {
+  const { activity, index } = beachSpot(i);
+  if (activity === 'swim' && onMattress(index)) return 'Дрейфует на матрасе';
+  if (activity === 'lounge' && playsCards(index)) return 'Играет в карты';
+  if (activity === 'walk') return hobbyLabels[hobbyOf(index)];
+  return beachActivities[activity];
+}
+// Sand castle: grows for 45 s with two builders (90 s with one), stands finished for 10 s, then a
+// crumbling phase of 3 s and everything starts over. Nobody builds → it stays as it is.
+const CASTLE_BUILD = 45, CASTLE_SHOW = 10, CASTLE_FALL = 3;
+export function advanceCastle(seconds, dt, builders) {
+  if (!builders) return seconds;
+  return (seconds + (seconds < CASTLE_BUILD ? dt * Math.min(2, builders) / 2 : dt)) % (CASTLE_BUILD + CASTLE_SHOW + CASTLE_FALL);
+}
+export function castleState(seconds) {
+  if (seconds < CASTLE_BUILD) return { phase: 'build', grown: seconds / CASTLE_BUILD };
+  if (seconds < CASTLE_BUILD + CASTLE_SHOW) return { phase: 'done', grown: 1 };
+  return { phase: 'fall', grown: Math.max(0, 1 - (seconds - CASTLE_BUILD - CASTLE_SHOW) / CASTLE_FALL) };
 }
 // Who rests: everyone in the pool who is not running a task, not at a desk (finished runs stay ~45 s)
 // and not sitting in a meeting that is still going on.

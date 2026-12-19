@@ -64,7 +64,7 @@ test('a full meeting floor builds another one; work floors grow separately', () 
   assert.deepEqual(buildFloors([], new Map(), [], new Map()).map(f => f.key), ['work:0', 'meet:0']);
 });
 
-import { restingStaff, beachSpot, beachActivities, BEACH_SPOTS } from '../src/office-model.js';
+import { restingStaff, beachSpot, beachActivities, beachLabel, BEACH_SPOTS, advanceCastle, castleState } from '../src/office-model.js';
 test('free staff rest on the beach; workers and meeting participants do not', () => {
   const p = (id, name) => ({ id, name, gender: 'M', look: 0, boardId: 'backend' });
   const staff = [p('a', 'Анна'), p('b', 'Борис'), p('c', 'Вера'), p('d', 'Гена'), p('e', 'Дима')];
@@ -93,4 +93,27 @@ test('beach spots mix activities and cover the whole pool', () => {
     assert.equal(index, counts[activity] ?? 0); counts[activity] = index + 1;
   }
   assert.equal(counts.volley, 4); assert.equal(counts.surf, 1);
+});
+test('swimmers snorkel, every third one is on a mattress', () => {
+  const labels = Array.from({ length: BEACH_SPOTS }, (_, i) => i).filter(i => beachSpot(i).activity === 'swim').map(beachLabel);
+  assert.deepEqual(labels.slice(0, 3), ['Плавает с трубкой', 'Дрейфует на матрасе', 'Плавает с трубкой']);
+});
+test('sand castle grows with builders, stands, falls and starts over', () => {
+  assert.equal(advanceCastle(10, 1, 0), 10);
+  assert.equal(advanceCastle(10, 1, 1), 10.5);
+  assert.equal(advanceCastle(10, 1, 2), 11);
+  assert.equal(castleState(0).grown, 0);
+  assert.ok(castleState(30).grown > castleState(10).grown);
+  const phases = []; let at = 0;
+  for (let i = 0; i < 60; i++) { const { phase } = castleState(at); if (phases.at(-1) !== phase) phases.push(phase); at = advanceCastle(at, 1, 2); }
+  assert.deepEqual(phases, ['build', 'done', 'fall', 'build']);
+});
+test('two pairs on the loungers play cards, the rest sunbathe', () => {
+  const labels = Array.from({ length: BEACH_SPOTS }, (_, i) => i).filter(i => beachSpot(i).activity === 'lounge').map(beachLabel);
+  assert.equal(labels.filter(l => l === 'Играет в карты').length, 4);
+  assert.equal(labels.filter(l => l === 'Загорает').length, 4);
+});
+test('nobody just strolls: 29 people give a treasure hunter, a frisbee player, yoga and two console players', () => {
+  const labels = Array.from({ length: 29 }, (_, i) => i).filter(i => beachSpot(i).activity === 'walk').map(beachLabel).sort();
+  assert.deepEqual(labels, ['Занимается йогой', 'Играет в приставку', 'Играет в приставку', 'Играет во фрисби с собакой', 'Ищет клад']);
 });

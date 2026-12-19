@@ -67,3 +67,4 @@ dialog{padding:0;width:min(780px,calc(100vw - 32px));max-height:90vh;border:1px 
 .day-pager{display:flex;align-items:center;gap:12px;padding:0 22px 14px;flex-wrap:wrap}
 .floor-picker button.beach{color:#a7782f}.floor-count.rest{background:#f6e7c4;color:#8a6420}
 .agent-row.resting{cursor:default}
+.floor-icon,.office-empty>span{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-weight:400}.floor-icon{font-size:15px;line-height:1;flex-shrink:0}
