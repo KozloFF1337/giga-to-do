@@ -137,6 +137,72 @@ export function beachLabel(i) {
   if (activity === 'walk') return hobbyLabels[hobbyOf(index)];
   return beachActivities[activity];
 }
+// Games for two: volleyball opponents, card partners and console players. Such a pair of spots is
+// either full or empty, nobody plays them alone.
+const spotOf = (activity, index) => SPOT_ORDER.findIndex((a, i) => a === activity && beachSpot(i).index === index);
+export const BEACH_PAIRS = [['volley', 0, 1], ['volley', 2, 3], ['lounge', 2, 3], ['lounge', 4, 5], ['walk', 1, 4]]
+  .map(([activity, a, b]) => [spotOf(activity, a), spotOf(activity, b)]);
+const PARTNER = new Map(BEACH_PAIRS.flatMap(([a, b]) => [[a, b], [b, a]]));
+// previous: Map id → spot; ids: everyone resting now. People keep their spots; when a partner leaves
+// for a task, the one left joins another lonely player or takes up something to do alone.
+export function allocateBeach(previous, ids) {
+  const present = new Set(ids), result = new Map([...previous].filter(([id]) => present.has(id)));
+  const at = new Map([...result].map(([id, spot]) => [spot, id]));
+  const put = (id, spot) => { if (at.get(result.get(id)) === id) at.delete(result.get(id)); result.set(id, spot); at.set(spot, id); };
+  const lonely = () => BEACH_PAIRS.flat().filter(spot => at.has(spot) && !at.has(PARTNER.get(spot)));
+  const freeSolo = () => SPOT_ORDER.findIndex((_, spot) => !PARTNER.has(spot) && !at.has(spot));
+  const waiting = ids.filter(id => !result.has(id));
+  for (const spot of lonely()) if (waiting.length) put(waiting.shift(), PARTNER.get(spot)); // newcomers join those who wait
+  for (let left = lonely(); left.length > 1; left = lonely()) put(at.get(left[1]), PARTNER.get(left[0]));
+  for (let spot = 0; spot < BEACH_SPOTS && waiting.length; spot++) {
+    if (at.has(spot)) continue;
+    if (!PARTNER.has(spot)) put(waiting.shift(), spot);
+    else if (waiting.length > 1) { put(waiting.shift(), spot); put(waiting.shift(), PARTNER.get(spot)); }
+  }
+  // One person is still without a partner, or a newcomer is left with only game spots free.
+  const [single] = lonely(), id = single === undefined ? waiting.shift() : at.get(single);
+  if (id !== undefined) {
+    const solo = freeSolo(), pair = single ?? BEACH_PAIRS.flat().find(spot => !at.has(spot));
+    if (solo >= 0) put(id, solo);
+    else if (pair !== undefined) { // everything for one is taken: invite somebody who is busy alone
+      const guest = [...at].reverse().find(([spot]) => !PARTNER.has(spot))[1];
+      put(id, pair); put(guest, PARTNER.get(pair));
+    }
+  }
+  return result;
+}
+// From time to time people get bored and do something else. since: Map id → when the person started
+// the current activity (ms). Returns the new Map id → spot, or null when nobody is due yet.
+// Whoever has been busy longest goes first: swaps with somebody else, takes a free spot, or leaves
+// for / from a game together with a partner, so the pairs above stay complete.
+export const BORED_MS = 75000, SETTLED_MS = 30000;
+export function rotateBeach(spots, since, now, random = Math.random) {
+  const stayed = id => now - (since.get(id) ?? now), at = new Map([...spots].map(([id, spot]) => [spot, id]));
+  const person = [...spots.keys()].filter(id => stayed(id) >= BORED_MS).sort((a, b) => stayed(b) - stayed(a))[0];
+  if (person === undefined) return null;
+  const from = spots.get(person), result = new Map(spots), activity = beachLabel(from);
+  const shuffled = list => list.map(v => [random(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  const settled = id => stayed(id) >= SETTLED_MS;
+  const freeSolo = not => shuffled(SPOT_ORDER.map((_, spot) => spot)).find(spot => spot !== not && !PARTNER.has(spot) && !at.has(spot) && beachLabel(spot) !== activity);
+  for (const to of shuffled(SPOT_ORDER.map((_, spot) => spot).filter(spot => beachLabel(spot) !== activity))) {
+    const other = at.get(to);
+    if (other !== undefined) {
+      if (!settled(other)) continue;
+      result.set(person, to); result.set(other, from); return result; // swap
+    }
+    const mate = at.get(PARTNER.get(from)), seat = PARTNER.get(to);
+    if (seat === undefined && mate === undefined) { result.set(person, to); return result; }
+    if (seat === undefined) { // the game is over: both go and do something alone
+      const spot = freeSolo(to); if (spot === undefined) continue;
+      result.set(person, to); result.set(mate, spot); return result;
+    }
+    // An empty game needs two: the same partner or somebody who is busy alone.
+    const friend = mate ?? shuffled([...spots.keys()]).find(id => id !== person && !PARTNER.has(spots.get(id)) && settled(id));
+    if (friend === undefined) continue;
+    result.set(person, to); result.set(friend, seat); return result;
+  }
+  return null;
+}
 // Sand castle: grows for 45 s with two builders (90 s with one), stands finished for 10 s, then a
 // crumbling phase of 3 s and everything starts over. Nobody builds → it stays as it is.
 const CASTLE_BUILD = 45, CASTLE_SHOW = 10, CASTLE_FALL = 3;

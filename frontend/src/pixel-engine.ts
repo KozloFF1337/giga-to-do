@@ -124,13 +124,13 @@ const FINDS = ['🪙', '🥾', '💍', '🐚', '🔑', '💎', '🐟', '🏺'];
 // The console game "two crabs catch coconuts": 15 coconuts per round (odd, so no draws), then the
 // winner is shown. Fully defined by time, so the screen and the players' reactions always agree.
 const DROP = 1.4, DROPS = 15, ROUND = DROP * DROPS + 3.5;
-function crabGame(time: number, solo: number) { // solo: -1 two players, otherwise the only player's index
+function crabGame(time: number) {
   const rnd = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
   const round = Math.floor(time / ROUND), t = time - round * ROUND, over = t >= DROP * DROPS;
   const n = Math.min(DROPS - 1, Math.floor(t / DROP)), k = over ? 1 : (t - n * DROP) / DROP;
   // Close matches: in most pairs of coconuts each crab gets one, sometimes a crab takes both.
   const first = (d: number) => rnd(d + 3, round + 1) > 0.5 ? 1 : 0;
-  const catcher = (d: number) => solo >= 0 ? solo : d % 2 && rnd(d, round + 5) < 0.7 ? 1 - first(d - 1) : first(d);
+  const catcher = (d: number) => d % 2 && rnd(d, round + 5) < 0.7 ? 1 - first(d - 1) : first(d);
   const dropX = (d: number) => 6 + rnd(d + 40, round) * 36;
   const target = (crab: number, d: number) => { // the loser of a coconut ends up beside it
     if (d < 0) return crab ? 34 : 14;
@@ -205,7 +205,66 @@ function drawSurf(ctx: CanvasRenderingContext2D, X: (c: number) => number, Y: (r
   dot(17.9, 8.7, 5, 1, '#e8804f'); dot(17.9 + 2 * px, 8.7 - 2 * px, 1, 5, '#e8804f'); dot(17.9 + px, 8.7 + px, 1, 2, '#e8804f'); dot(17.9 + 3 * px, 8.7 + px, 1, 2, '#e8804f');
 }
 
-function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: number, oy: number, zoom: number, time: number, ratio: number, castleSeconds: number) {
+// Where the swimmers, the surfer and the castle builders are at a given moment.
+function swimPoint(i: number, time: number) {
+  const [sx, sy] = SWIMS[i % SWIMS.length], bob = Math.sin(time * 2.2 + i) * 0.08;
+  return onMattress(i) ? [sx + Math.sin(time * 0.15 + i) * 1.5, sy + bob * 0.6] : [sx + Math.sin(time * 0.4 + i) * 1.2, sy + bob];
+}
+function surfPoint(time: number) { // back and forth inside the scene (x 2…32), turning at each end
+  const span = 30, d = (time * 2.2) % (2 * span);
+  return { x: 2 + (d < span ? d : 2 * span - d), y: 2.6 + Math.sin(time * 1.5) * 0.25, forward: d < span };
+}
+function builderPoint(i: number, time: number) { // dig 2 s, carry, shape the sand, walk back: 6 s in all
+  const { pit, wall } = CASTLE.builders[i % 2], t = (time + i * 3) % 6;
+  const k = t < 2 ? 0 : t < 2.9 ? (t - 2) / 0.9 : t < 5.1 ? 1 : 1 - (t - 5.1) / 0.9;
+  return [pit[0] + (wall[0] - pit[0]) * k, pit[1] + (wall[1] - pit[1]) * k];
+}
+// The place of a spot right now; people who change their activity walk there.
+function spotPoint(spot: number, time: number): number[] {
+  const { activity, index: i } = beachSpot(spot);
+  if (activity === 'volley') return (i % 2 ? COURT.right : COURT.left)[(i / 2) | 0];
+  if (activity === 'swim') return swimPoint(i, time);
+  if (activity === 'surf') { const { x, y } = surfPoint(time); return [x, y]; }
+  if (activity === 'bar') return BAR[i % BAR.length];
+  if (activity === 'castle') return builderPoint(i, time);
+  if (activity === 'lounge') {
+    const [x, y] = LOUNGERS[i]; if (!playsCards(i)) return [x, y + 0.3];
+    const left = i - i % 2; return [(LOUNGERS[left][0] + LOUNGERS[left + 1][0]) / 2 + (i % 2 ? 1.05 : -1.05), y + 0.15];
+  }
+  const hobby = hobbyOf(i);
+  if (hobby === 'frisbee') return FRISBEE.at;
+  if (hobby === 'console') return [TENT.seats[i > 2 ? 1 : 0], TENT.y];
+  if (hobby === 'yoga') return MATS[i > 2 ? 1 : 0];
+  return [treasureHunt(time + 2).x, HUNT_Y];
+}
+// Things people walk around: the bar, the tent and the sand castle as [left, top, right, bottom].
+const OBSTACLES = [[0.9, 18.6, 10, 22.9], [25.9, 20.2, 32.4, 24.6], [10.5, 14.6, 13.5, 16.7]];
+function blocks([left, top, right, bottom]: number[], a: number[], b: number[]) {
+  let from = 0, to = 1; // the part of a→b that lies inside the rectangle
+  for (const [p, d, low, high] of [[a[0], b[0] - a[0], left, right], [a[1], b[1] - a[1], top, bottom]]) {
+    if (Math.abs(d) < 1e-9) { if (p <= low || p >= high) return false; continue; }
+    const t1 = (low - p) / d, t2 = (high - p) / d; from = Math.max(from, Math.min(t1, t2)); to = Math.min(to, Math.max(t1, t2));
+  }
+  return to - from > 1e-6;
+}
+// Shortest way a → b over the corners of the obstacles (there are only 12 of them).
+export function beachPath(a: number[], b: number[]): number[][] {
+  const gap = 0.45, corners = OBSTACLES.flatMap(([l, t, r, d]) => [[l - gap, t - gap], [r + gap, t - gap], [l - gap, d + gap], [r + gap, d + gap]]);
+  const points = [a, ...corners, b], last = points.length - 1, length = points.map((_, i) => i ? Infinity : 0), before = points.map(() => 0), open = new Set(points.keys());
+  // A start or end inside an obstacle (nobody stands there, but a trip may begin anywhere) must not lock the way.
+  const free = (p: number[], q: number[]) => !OBSTACLES.some(o => !blocks(o, p, p) && !blocks(o, q, q) && blocks(o, p, q));
+  while (open.size) {
+    const i = [...open].reduce((x, y) => length[y] < length[x] ? y : x); open.delete(i);
+    if (i === last || length[i] === Infinity) break;
+    for (const j of open) { const way = length[i] + Math.hypot(points[j][0] - points[i][0], points[j][1] - points[i][1]); if (way < length[j] && free(points[i], points[j])) { length[j] = way; before[j] = i; } }
+  }
+  if (length[last] === Infinity) return [a, b];
+  const path = [b]; for (let i = before[last]; ; i = before[i]) { path.unshift(points[i]); if (!i) return path; }
+}
+// Somebody on the way to a new spot.
+interface BeachWalker { palette: number; label: string; x: number; y: number; dir: number; }
+
+function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers: BeachWalker[], ox: number, oy: number, zoom: number, time: number, ratio: number, castleSeconds: number) {
   const T = TILE_SIZE * zoom, X = (c: number) => ox + c * T, Y = (r: number) => oy + r * T;
   ctx.imageSmoothingEnabled = false;
   ctx.save(); ctx.beginPath(); ctx.rect(X(0), Y(0), 34 * T, 26 * T); ctx.clip(); // nothing leaves the picture
@@ -248,9 +307,9 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
   // Snorkelers with a mask, a tube and fins; every third swimmer drifts
   // on an inflatable mattress instead.
   for (const [p, i] of list('swim')) {
-    const [sx, sy] = SWIMS[i % SWIMS.length], bob = Math.sin(time * 2.2 + i) * 0.08;
+    const [x, y] = swimPoint(i, time);
     if (onMattress(i)) {
-      const x = sx + Math.sin(time * 0.15 + i) * 1.5, y = sy + bob * 0.6, mx = X(x), my = Y(y);
+      const mx = X(x), my = Y(y);
       ctx.fillStyle = '#ffffff55'; ctx.beginPath(); ctx.ellipse(mx, my + T * 0.25, T * 1.35, T * 0.3, 0, 0, Math.PI * 2); ctx.fill();
       const color = FLOAT_COLORS[(i + 2) % FLOAT_COLORS.length];
       ctx.fillStyle = color; ctx.fillRect(mx - T * 1.15, my - T * 0.35, T * 2.3, T * 0.62);
@@ -262,11 +321,11 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
       continue;
     }
     // Snorkeler in sprite pixels, facing right (mirrored when swimming left); y = 0 is the waterline.
-    const x = sx + Math.sin(time * 0.4 + i) * 1.2, side = Math.cos(time * 0.4 + i) > 0 ? 1 : -1, gear = FLOAT_COLORS[(i * 2) % FLOAT_COLORS.length];
+    const side = Math.cos(time * 0.4 + i) > 0 ? 1 : -1, gear = FLOAT_COLORS[(i * 2) % FLOAT_COLORS.length];
     // Every ~12 s the head goes under for a moment and only the tube stays above the water.
     const dive = Math.min(1, Math.max(0, Math.sin(time * 0.52 + i * 1.9) - 0.72) * 6), dip = dive * 13;
     const box = (cx: number, cy: number, w: number, h: number, color: string) => { ctx.fillStyle = color; ctx.fillRect(cx * zoom, cy * zoom, w * zoom, h * zoom); };
-    ctx.save(); ctx.translate(Math.round(X(x)), Math.round(Y(sy + bob))); ctx.scale(side, 1);
+    ctx.save(); ctx.translate(Math.round(X(x)), Math.round(Y(y))); ctx.scale(side, 1);
     // Body just under the surface and two fins kicking behind.
     ctx.fillStyle = '#0f4f7866'; ctx.beginPath(); ctx.ellipse(-9 * zoom, 1.5 * zoom, 12 * zoom, 2.6 * zoom, 0, 0, Math.PI * 2); ctx.fill();
     for (const leg of [0, 1]) {
@@ -289,12 +348,10 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
     ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = Math.max(1, zoom * 0.7);
     ctx.beginPath(); ctx.ellipse(0, 0, 9 * zoom, 2 * zoom, 0, 0, Math.PI); ctx.stroke();
     ctx.restore();
-    labels.push([p.label, x, sy + 0.3]);
+    labels.push([p.label, x, SWIMS[i % SWIMS.length][1] + 0.3]);
   }
   for (const [p] of list('surf')) {
-    // Rides back and forth inside the scene (x 2…32), turning at each end.
-    const span = 30, d = (time * 2.2) % (2 * span), forward = d < span;
-    const x = 2 + (forward ? d : 2 * span - d), y = 2.6 + Math.sin(time * 1.5) * 0.25, back = forward ? -1 : 1;
+    const { x, y, forward } = surfPoint(time), back = forward ? -1 : 1;
     ctx.fillStyle = '#ffffffaa'; ctx.beginPath(); ctx.ellipse(X(x + back * 1.1), Y(y + 0.05), T * 0.9, T * 0.18, 0, 0, Math.PI * 2); ctx.fill(); // wake
     ctx.fillStyle = '#ff7b54'; ctx.beginPath(); ctx.ellipse(X(x), Y(y), T * 0.95, T * 0.22, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff3'; ctx.fillRect(X(x - 0.8), Y(y - 0.03), T * 1.6, T * 0.06);
@@ -343,9 +400,6 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
       ctx.strokeStyle = '#2f7fc1'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.75, 3.4 + time * 6, 5.3 + time * 6); ctx.stroke();
       ctx.strokeStyle = '#33415580'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
     }]);
-  } else if (players.length === 1) { // alone: practises juggling
-    const { at } = players[0], h = 1.6 + Math.abs(Math.sin(time * 3)) * 1.2;
-    scene.push([30, () => { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(X(at[0] + 0.3), Y(at[1] - h), T * 0.2, 0, Math.PI * 2); ctx.fill(); }]);
   }
   // Sand castle: pieces rise one after another while it is being built (see castleState).
   const castle = castleState(castleSeconds);
@@ -389,7 +443,7 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
   for (const [p, i] of list('castle')) {
     const { pit, wall } = CASTLE.builders[i % 2], side = i % 2 ? -1 : 1; // side: where the castle is
     const toCastle = side > 0 ? Direction.RIGHT : Direction.LEFT, toPit = side > 0 ? Direction.LEFT : Direction.RIGHT;
-    const t = (time + i * 3) % 6, walk = (k: number) => [pit[0] + (wall[0] - pit[0]) * k, pit[1] + (wall[1] - pit[1]) * k];
+    const t = (time + i * 3) % 6;
     const bucket = (x: number, y: number, full: boolean) => {
       ctx.fillStyle = '#2f7fc1'; ctx.fillRect(X(x) - T * 0.2, Y(y) - T * 0.38, T * 0.4, T * 0.38);
       ctx.fillStyle = full ? '#e8c987' : '#1d5688'; ctx.fillRect(X(x) - T * 0.2, Y(y) - T * (full ? 0.48 : 0.38), T * 0.4, T * 0.12);
@@ -403,22 +457,19 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
     };
     const grains = (x: number, y: number, k: number) => { ctx.fillStyle = '#c79f55'; for (const g of [-1, 0, 1]) ctx.fillRect(X(x + g * 0.15 * (1 + k)), Y(y - Math.sin(k * Math.PI) * (0.5 + 0.15 * g)), Math.max(1, zoom), Math.max(1, zoom)); };
     scene.push([pit[1] - 0.6, () => { ctx.fillStyle = '#b8914a'; ctx.beginPath(); ctx.ellipse(X(pit[0] - side * 0.75), Y(pit[1] - 0.05), T * 0.5, T * 0.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#94703a'; ctx.beginPath(); ctx.ellipse(X(pit[0] - side * 0.75), Y(pit[1] - 0.02), T * 0.34, T * 0.12, 0, 0, Math.PI * 2); ctx.fill(); }]);
-    let at = pit;
+    const at = castle.phase === 'build' ? builderPoint(i, time) : wall;
     if (castle.phase !== 'build') { // done: both jump around the castle; fallen: they just look at it
-      at = wall;
       scene.push([at[1], () => { person(p.palette, at[0], at[1], toCastle, 1, castle.phase === 'done' ? Math.abs(Math.sin(time * 5 + i)) * 0.35 : 0); bucket(at[0] - side * 0.7, at[1] + 0.1, false); }]);
       bubbles.push([castle.phase === 'done' ? (i % 2 ? '🎉' : '👏') : '😮', at[0], at[1] - 2.7]);
     } else if (t < 2) {
       const k = (t * 1.5) % 1;
       scene.push([at[1], () => { kneeling(p.palette, at[0], at[1], toPit, 6 + (k < 0.5 ? 1 : 0)); shovel(at[0] - side * 0.5, at[1] - 0.65, 0.5 + Math.sin(k * Math.PI) * 0.9, k > 0.4); grains(at[0] - side * 0.6, at[1] - 0.2, k); bucket(at[0] + side * 0.55, at[1] + 0.12, t > 1); }]);
     } else if (t < 2.9) {
-      at = walk((t - 2) / 0.9);
       scene.push([at[1], () => { person(p.palette, at[0], at[1], toCastle, Math.floor(time * 8)); bucket(at[0] + side * 0.35, at[1] - 0.25, true); }]);
     } else if (t < 5.1) {
-      at = wall; const k = (t * 2) % 1;
+      const k = (t * 2) % 1;
       scene.push([at[1], () => { kneeling(p.palette, at[0], at[1], toCastle, 6 + (k < 0.5 ? 1 : 0)); shovel(at[0] + side * 0.5, at[1] - 0.75, -0.6 - Math.sin(k * Math.PI) * 0.7, k < 0.5); grains(at[0] + side * 0.85, at[1] - 0.3, k); bucket(at[0] - side * 0.6, at[1] + 0.12, t < 4); }]);
     } else {
-      at = walk(1 - (t - 5.1) / 0.9);
       scene.push([at[1], () => { person(p.palette, at[0], at[1], toPit, Math.floor(time * 8)); bucket(at[0] - side * 0.35, at[1] - 0.25, false); }]);
     }
     labels.push([p.label, at[0], at[1] + 0.2]);
@@ -566,8 +617,8 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
     scene.push([ly - 1, () => umbrella(mid, ly - 2.3, UMBRELLAS[(i / 2) % UMBRELLAS.length], 2.2)]);
     const players = [lying.get(i), lying.get(i + 1)];
     const clockOf = time + i * 2.3, turn = Math.floor(clockOf / TURN) % TURNS, k = (clockOf % TURN) / TURN, round = Math.floor(clockOf / TURN / TURNS);
-    const playing = players.some(Boolean), over = turn >= TURNS - 2;
-    const mover = players[turn % 2] ? turn % 2 : 1 - turn % 2; // alone: plays every turn (solitaire)
+    const playing = players.every(Boolean), over = playing && turn >= TURNS - 2; // a partner may still be on the way
+    const mover = turn % 2;
     const card = (x: number, y: number, angle: number, face: number) => {
       ctx.save(); ctx.translate(X(x), Y(y)); ctx.rotate(angle);
       ctx.fillStyle = '#5c6b73'; ctx.fillRect(-2.5 * zoom, -3 * zoom, 5 * zoom, 6 * zoom);
@@ -578,16 +629,16 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
     const hand = (side: number) => [mid - side * 0.62, ly - 0.85]; // side 1: left player, -1: right player
     players.forEach((p, n) => {
       if (!p) return;
-      const side = n ? -1 : 1, x = mid - side * 1.05, act = !over && mover === n;
+      const side = n ? -1 : 1, x = mid - side * 1.05, act = playing && !over && mover === n;
       scene.push([ly + 0.02, () => {
         const img = getCachedSprite(getCharacterSprites(p.palette).typing[n ? Direction.LEFT : Direction.RIGHT][act && k < 0.4 ? 1 : 0], zoom);
         const hop = over && round % 2 === n ? Math.abs(Math.sin(time * 6)) * 0.12 : 0;
         ctx.drawImage(img, Math.round(X(x) - img.width / 2), Math.round(Y(ly + 0.15 - hop) - img.height));
-        const [hx, hy] = hand(side), left = over ? 0 : Math.max(1, 4 - Math.floor(turn / 3));
+        const [hx, hy] = hand(side), left = over || !playing ? 0 : Math.max(1, 4 - Math.floor(turn / 3));
         for (let c = 0; c < left; c++) card(hx + (c - (left - 1) / 2) * 0.13, hy - hop, (c - (left - 1) / 2) * 0.3, -1);
       }]);
       labels.push([p.label, x - side * 0.35, ly + 0.2 + n * 0.75]);
-      if (over) bubbles.push([players.every(Boolean) ? (round % 2 === n ? '😎' : '😩') : '🎉', x - side * 0.1, ly - 2.65]);
+      if (over) bubbles.push([round % 2 === n ? '😎' : '😩', x - side * 0.1, ly - 2.65]);
       else if (act && turn % 5 === 2) bubbles.push(['🤔', x - side * 0.1, ly - 2.65]);
     });
     scene.push([ly + 0.04, () => {
@@ -630,7 +681,7 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
   // Game tent: a TV with a console, two players on bean bags with their backs to us.
   const seats = list('walk').filter(([, i]) => hobbyOf(i) === 'console'); // hobby index 1 is the left seat, 4 the right one
   const gamers = [1, 4].map(seat => seats.find(([, i]) => i === seat)?.[0] ?? null);
-  const solo = gamers[0] && gamers[1] ? -1 : gamers[1] ? 1 : 0, playing = gamers.some(Boolean), game = crabGame(time, solo), TEAM = ['#e0574a', '#3a86ff'];
+  const playing = gamers.every(Boolean), game = crabGame(time), TEAM = ['#e0574a', '#3a86ff'];
   scene.push([TENT.y - 1.2, () => {
     const cx = TENT.x, floor = TENT.y - 0.9;
     ctx.fillStyle = '#7a5a2a33'; ctx.beginPath(); ctx.ellipse(X(cx), Y(TENT.y - 0.1), T * 3.4, T * 0.65, 0, 0, Math.PI * 2); ctx.fill();
@@ -653,7 +704,6 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
       const bx = Math.abs((time * 7) % 72 - 36), by = Math.abs((time * 5) % 32 - 16); dot(0, 0, sw, sh, '#10151c'); dot(bx + 1, by, 8, 8, '#ffd60a'); dot(bx - 1, by + 2, 12, 4, '#ffd60a');
     } else {
       game.crabs.forEach((c, n) => {
-        if (!gamers[n]) return;
         const x = Math.round(Math.min(44, Math.max(4, c))), win = game.over && game.winner === n, y = 21 - (win ? Math.round(Math.abs(Math.sin(time * 7)) * 5) : 0), leg = Math.floor(time * 10) % 2;
         dot(x - 3, y, 7, 3, TEAM[n]); dot(x - 5, y - 2 + (win ? -1 : 0), 2, 2, TEAM[n]); dot(x + 4, y - 2 + (win ? -1 : 0), 2, 2, TEAM[n]);
         dot(x - 2, y - 1, 1, 1, '#ffffff'); dot(x + 2, y - 1, 1, 1, '#ffffff'); dot(x - 3 + leg, y + 3, 1, 1, TEAM[n]); dot(x + leg, y + 3, 1, 1, TEAM[n]); dot(x + 3 - leg, y + 3, 1, 1, TEAM[n]);
@@ -665,7 +715,7 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
       }
       ctx.font = `bold ${u * 7}px ui-monospace, monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       if (game.over) { if (Math.floor(time * 4) % 3) { ctx.fillStyle = TEAM[game.winner]; ctx.fillText('ПОБЕДА!', sx + 24 * u, sy + 4 * u); } }
-      else [0, 1].forEach(n => { if (gamers[n]) { dot(n ? 37 : 1, 1, 10, 7, TEAM[n]); ctx.fillStyle = '#ffffff'; ctx.fillText(String(game.score[n]), sx + (n ? 42 : 6) * u, sy + 1.2 * u); } });
+      else [0, 1].forEach(n => { dot(n ? 37 : 1, 1, 10, 7, TEAM[n]); ctx.fillStyle = '#ffffff'; ctx.fillText(String(game.score[n]), sx + (n ? 42 : 6) * u, sy + 1.2 * u); });
     }
     ctx.restore();
     ctx.fillStyle = '#ffffff22'; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 14 * u, sy); ctx.lineTo(sx + 4 * u, sy + sh * u); ctx.lineTo(sx, sy + sh * u); ctx.fill(); // glass
@@ -691,16 +741,16 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
   }]);
   gamers.forEach((p, n) => {
     if (!p) return;
-    const seat = TENT.seats[n], won = game.over && game.winner === n, scored = game.last === n && game.k < 0.45 && !game.over, lean = game.over ? 0 : Math.max(-0.16, Math.min(0.16, (game.x - game.crabs[n]) * 0.012));
-    const dir = game.over && !won ? (n ? Direction.LEFT : Direction.RIGHT) : Direction.UP, hop = won ? Math.abs(Math.sin(time * 7)) * 0.3 : scored ? 0.07 : 0;
+    const seat = TENT.seats[n], won = playing && game.over && game.winner === n, scored = playing && game.last === n && game.k < 0.45 && !game.over, lean = game.over || !playing ? 0 : Math.max(-0.16, Math.min(0.16, (game.x - game.crabs[n]) * 0.012));
+    const dir = playing && game.over && !won ? (n ? Direction.LEFT : Direction.RIGHT) : Direction.UP, hop = won ? Math.abs(Math.sin(time * 7)) * 0.3 : scored ? 0.07 : 0;
     scene.push([TENT.y, () => {
       ctx.fillStyle = TEAM[n]; ctx.beginPath(); ctx.ellipse(X(seat), Y(TENT.y - 0.2), T * 0.75, T * 0.36, 0, 0, Math.PI * 2); ctx.fill(); // bean bag
       ctx.fillStyle = '#00000022'; ctx.beginPath(); ctx.ellipse(X(seat), Y(TENT.y - 0.1), T * 0.6, T * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-      const frames = getCharacterSprites(p.palette).typing[dir as 0], img = getCachedSprite(frames[game.over ? 0 : Math.floor(time * 9 + n) % 2], zoom);
+      const frames = getCharacterSprites(p.palette).typing[dir as 0], img = getCachedSprite(frames[game.over || !playing ? 0 : Math.floor(time * 9 + n) % 2], zoom);
       ctx.drawImage(img, Math.round(X(seat + lean) - img.width / 2), Math.round(Y(TENT.y + 0.05 - hop) - img.height));
     }]);
     labels.push([p.label, seat, TENT.y + 0.15]);
-    if (game.over) bubbles.push([won ? (solo < 0 ? '🏆' : '🎉') : '😤', seat, TENT.y - 2.65 - hop]);
+    if (playing && game.over) bubbles.push([won ? '🏆' : '😤', seat, TENT.y - 2.65 - hop]);
   });
   for (const [p, i] of list('walk')) {
     const hobby = hobbyOf(i);
@@ -771,6 +821,15 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], ox: num
       labels.push([p.label, x, HUNT_Y - (note ? 3.6 : 2.6)]); // above the head: does not cover the loungers
     }
   }
+  // On the way to another activity; in the sea they wade, only the upper part is above the water.
+  for (const w of walkers) scene.push([w.y, () => {
+    const deep = Math.min(13, Math.max(0, (SEA_ROWS + 0.3 - w.y) * 9)), frame = Math.floor(time * 8);
+    if (!deep) { person(w.palette, w.x, w.y, w.dir, frame); return; }
+    const img = sprite(w.palette, w.dir, frame), top = Math.round(Y(w.y) - img.height + deep * zoom);
+    ctx.save(); ctx.beginPath(); ctx.rect(X(w.x) - img.width, top, img.width * 2, Y(w.y) - top); ctx.clip(); ctx.drawImage(img, Math.round(X(w.x) - img.width / 2), top); ctx.restore();
+    ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = Math.max(1, zoom * 0.7); ctx.beginPath(); ctx.ellipse(X(w.x), Y(w.y), T * 0.5, T * 0.13, 0, 0, Math.PI * 2); ctx.stroke();
+  }]);
+  for (const w of walkers) labels.push([w.label, w.x, w.y + 0.15]);
   // A crab and palms.
   const crab = 4 + (Math.sin(time * 0.35) + 1) * 13;
   scene.push([8.9, () => {
@@ -820,6 +879,22 @@ export interface OfficePlate { key: string; taskId: string; tile: [number, numbe
 export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) => void, kind: 'work' | 'meet' | 'beach' = 'work') {
   const office = new OfficeState(kind === 'meet' ? createMeetingLayout() : kind === 'beach' ? createBeachLayout() : createOfficeLayout());
   let resting: BeachPerson[] = [], clock = 0, castleSeconds = 6;
+  // Beach: who is on the way. A trip ends at the spot's current place, even if that place moves.
+  const trips = new Map<string, { spot: number; path: number[][]; start: number; duration: number }>();
+  const tripOf = (p: BeachPerson) => { const t = trips.get(p.key); return t && clock < t.start + t.duration ? t : null; };
+  const placeOf = (key: string, spot: number) => { // the point and the direction of the current leg
+    const t = trips.get(key), to = spotPoint(spot, clock);
+    if (!t || clock >= t.start + t.duration) return { at: to, leg: [0, 1] };
+    const path = [...t.path.slice(0, -1), to], legs = path.slice(1).map((q, n) => Math.hypot(q[0] - path[n][0], q[1] - path[n][1]));
+    let left = legs.reduce((a, b) => a + b, 0) * (clock - t.start) / t.duration, n = 0;
+    while (n < legs.length - 1 && left > legs[n]) left -= legs[n++];
+    const leg = [path[n + 1][0] - path[n][0], path[n + 1][1] - path[n][1]], k = legs[n] ? Math.min(1, left / legs[n]) : 1;
+    return { at: [path[n][0] + leg[0] * k, path[n][1] + leg[1] * k], leg };
+  };
+  const walkersNow = () => resting.filter(tripOf).map(p => {
+    const { at: [x, y], leg: [dx, dy] } = placeOf(p.key, p.spot);
+    return { palette: p.palette, label: p.label, x, y, dir: Math.abs(dx) > Math.abs(dy) * 0.7 ? (dx > 0 ? Direction.RIGHT : Direction.LEFT) : (dy > 0 ? Direction.DOWN : Direction.UP) };
+  });
   const ids = new Map<string, number>(), exits = new Map<string, string>();
   let sequence = 1, current: OfficePerson[] = [], plates: OfficePlate[] = [], connected = true, zoom = 1, hydrated = false;
   let offset = { offsetX: 0, offsetY: 0 };
@@ -836,7 +911,7 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
   const stop = startGameLoop(canvas, {
     update(dt) { if (connected) {
       office.update(dt); clock += dt;
-      if (kind === 'beach') castleSeconds = advanceCastle(castleSeconds, dt, resting.filter(p => beachSpot(p.spot).activity === 'castle').length);
+      if (kind === 'beach') castleSeconds = advanceCastle(castleSeconds, dt, resting.filter(p => beachSpot(p.spot).activity === 'castle' && !tripOf(p)).length);
     } },
     render(ctx) {
       zoom = Math.max(0.1, Math.min(canvas.width / (36 * TILE_SIZE), canvas.height / (28 * TILE_SIZE)));
@@ -844,7 +919,7 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
         { selectedAgentId: office.selectedAgentId, hoveredAgentId: null, hoveredTile: null, seats: office.seats, characters: office.characters },
         undefined, office.layout.tileColors, office.layout.cols, office.layout.rows);
       const ratio = window.devicePixelRatio || 1;
-      if (kind === 'beach') drawBeach(ctx, resting, offset.offsetX, offset.offsetY, zoom, clock, ratio, castleSeconds);
+      if (kind === 'beach') drawBeach(ctx, resting.filter(p => !tripOf(p)), walkersNow(), offset.offsetX, offset.offsetY, zoom, clock, ratio, castleSeconds);
       ctx.font = `${Math.max(8, Math.min(11, zoom * 5)) * ratio}px system-ui`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (const plate of plates) {
@@ -877,7 +952,18 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
   canvas.addEventListener('click', click);
   return {
     // The beach has no engine characters: resting people are drawn lying on loungers.
-    rest(people: BeachPerson[], online: boolean) { connected = online; resting = people; canvas.dataset.agents = String(people.length); canvas.dataset.active = '0'; },
+    // When somebody's spot changes the person walks there; those who come from work enter from the left.
+    rest(people: BeachPerson[], online: boolean) {
+      const opening = !resting.length && !trips.size, present = new Set(people.map(p => p.key));
+      for (const p of people) {
+        const old = trips.get(p.key); if (old?.spot === p.spot) continue;
+        const path = beachPath(old ? placeOf(p.key, old.spot).at : [-0.8, 13], spotPoint(p.spot, clock));
+        const length = path.slice(1).reduce((sum, q, n) => sum + Math.hypot(q[0] - path[n][0], q[1] - path[n][1]), 0);
+        const duration = opening ? 0 : Math.max(0.6, length / 2.8);
+        trips.set(p.key, { spot: p.spot, path, start: clock, duration });
+      }
+      for (const key of trips.keys()) if (!present.has(key)) trips.delete(key);
+      connected = online; resting = people; canvas.dataset.agents = String(people.length); canvas.dataset.active = '0'; },
     sync(people: OfficePerson[], online: boolean, namePlates: OfficePlate[] = []) {
       connected = online; current = people; plates = namePlates;
       const present = new Set(people.map(p => p.key));

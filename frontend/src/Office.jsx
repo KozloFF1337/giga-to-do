@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { agentLabel, agentStatus, allocateSeats, buildFloors, buildMeetings, beachLabel, BEACH_SPOTS, finalPhase, meetingPhases, placePeople, restingStaff, roles, roomGeometry, ROOMS_PER_FLOOR, SEATS_PER_FLOOR } from './office-model.js';
+import { agentLabel, agentStatus, allocateBeach, rotateBeach, BORED_MS, allocateSeats, buildFloors, buildMeetings, beachLabel, finalPhase, meetingPhases, placePeople, restingStaff, roles, roomGeometry, ROOMS_PER_FLOOR, SEATS_PER_FLOOR } from './office-model.js';
 import { api } from './api.js';
 import { StaffAvatar } from './StaffAvatar.jsx';
 import { loadPixelAssets, mountOffice, personPalette } from './pixel-engine.ts';
@@ -63,7 +63,8 @@ function meetingPeople(meetings, rooms, floor, now) {
 
 export default function Office({ agents, boards, runtime, connected, openTask }) {
   const [floorKey, setFloorKey] = useState('work:0'), [retry, setRetry] = useState(0), [staff, setStaff] = useState([]), [now, setNow] = useState(Date.now());
-  const deskAllocation = useRef(new Map()), roomAllocation = useRef(new Map()), loungerAllocation = useRef(new Map());
+  const deskAllocation = useRef(new Map()), roomAllocation = useRef(new Map()), beachAllocation = useRef(new Map());
+  const busySince = useRef(new Map()), [beachShift, setBeachShift] = useState(0);
   useEffect(() => { api('staff').then(setStaff).catch(() => setStaff([])); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const layout = useMemo(() => {
@@ -73,14 +74,26 @@ export default function Office({ agents, boards, runtime, connected, openTask })
     return { desks, meetings, deskSlots: deskAllocation.current, roomSlots: roomAllocation.current,
       floors: buildFloors(desks, deskAllocation.current, meetings, roomAllocation.current) };
   }, [agents]);
-  // Beach: everyone from the pool without work lies on a lounger (stable spot while resting).
+  // Beach: everyone from the pool without work has something to do there (see allocateBeach).
   const resting = restingStaff(staff, agents, layout.meetings, now, VERDICT_MS);
   const restingKey = resting.map(m => m.id).join(',');
   const beach = useMemo(() => {
-    loungerAllocation.current = allocateSeats(loungerAllocation.current, resting.map(m => ({ id: m.id })));
-    return resting.map(m => ({ member: m, spot: loungerAllocation.current.get(m.id) })).filter(r => r.spot < BEACH_SPOTS)
+    const before = beachAllocation.current, first = !before.size, after = allocateBeach(before, resting.map(m => m.id));
+    beachAllocation.current = after;
+    // On the first look everybody is somewhere in the middle of the activity, so they do not change it all at once.
+    busySince.current = new Map([...after].map(([id, spot]) => [id, before.get(id) === spot && busySince.current.get(id) || Date.now() - (first ? Math.random() * BORED_MS : 0)]));
+    return resting.map(m => ({ member: m, spot: beachAllocation.current.get(m.id) })).filter(r => r.spot !== undefined)
       .map(r => ({ key: r.member.id, palette: personPalette(r.member, 0), label: r.member.name, spot: r.spot, member: r.member, activity: beachLabel(r.spot) }));
-  }, [restingKey, staff]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [restingKey, staff, beachShift]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One change every few seconds at most: somebody who got bored does something else.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const next = rotateBeach(beachAllocation.current, busySince.current, Date.now()); if (!next) return;
+      for (const [id, spot] of next) if (beachAllocation.current.get(id) !== spot) busySince.current.set(id, Date.now());
+      beachAllocation.current = next; setBeachShift(n => n + 1);
+    }, 5000);
+    return () => clearInterval(t);
+  }, []);
   const floors = staff.length ? [...layout.floors, { key: 'beach', kind: 'beach', index: 0, label: 'Пляж', people: beach.length, busy: 0, attention: 0 }] : layout.floors;
   const floor = floors.find(f => f.key === floorKey) ?? floors[0];
   const scene = useMemo(() => floor.kind === 'beach' ? { people: [], plates: [] } : floor.kind === 'meet' ? meetingPeople(layout.meetings, layout.roomSlots, floor.index, now)

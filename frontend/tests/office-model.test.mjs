@@ -64,7 +64,7 @@ test('a full meeting floor builds another one; work floors grow separately', () 
   assert.deepEqual(buildFloors([], new Map(), [], new Map()).map(f => f.key), ['work:0', 'meet:0']);
 });
 
-import { restingStaff, beachSpot, beachActivities, beachLabel, BEACH_SPOTS, advanceCastle, castleState } from '../src/office-model.js';
+import { restingStaff, beachSpot, beachActivities, beachLabel, BEACH_SPOTS, advanceCastle, castleState, allocateBeach, BEACH_PAIRS, rotateBeach, BORED_MS } from '../src/office-model.js';
 test('free staff rest on the beach; workers and meeting participants do not', () => {
   const p = (id, name) => ({ id, name, gender: 'M', look: 0, boardId: 'backend' });
   const staff = [p('a', 'Анна'), p('b', 'Борис'), p('c', 'Вера'), p('d', 'Гена'), p('e', 'Дима')];
@@ -116,4 +116,42 @@ test('two pairs on the loungers play cards, the rest sunbathe', () => {
 test('nobody just strolls: 29 people give a treasure hunter, a frisbee player, yoga and two console players', () => {
   const labels = Array.from({ length: 29 }, (_, i) => i).filter(i => beachSpot(i).activity === 'walk').map(beachLabel).sort();
   assert.deepEqual(labels, ['Занимается йогой', 'Играет в приставку', 'Играет в приставку', 'Играет во фрисби с собакой', 'Ищет клад']);
+});
+test('volleyball, cards and the console are never played alone', () => {
+  const check = (map, ids) => {
+    const spots = [...map.values()], used = new Set(spots);
+    assert.equal(map.size, ids.length); assert.equal(used.size, ids.length); // everyone has an own spot
+    assert.ok(spots.every(s => s >= 0 && s < BEACH_SPOTS));
+    for (const [a, b] of BEACH_PAIRS) assert.equal(used.has(a), used.has(b), `pair ${a}-${b} with ${ids.length} people`);
+  };
+  const staff = Array.from({ length: BEACH_SPOTS }, (_, i) => 'p' + i);
+  for (let n = 0; n <= BEACH_SPOTS; n++) check(allocateBeach(new Map(), staff.slice(0, n)), staff.slice(0, n));
+  // People leave and come back in random order.
+  let seed = 7, map = new Map(); const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let step = 0; step < 3000; step++) { const share = random(), ids = staff.filter(() => random() < share); map = allocateBeach(map, ids); check(map, ids); }
+});
+test('a player left without a partner changes activity, the others stay where they are', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'p' + i), before = allocateBeach(new Map(), ids), gone = 'p0'; // a volleyball player
+  const after = allocateBeach(before, ids.filter(id => id !== gone));
+  const moved = ids.filter(id => id !== gone && after.get(id) !== before.get(id));
+  assert.equal(moved.length, 1);
+  assert.equal(beachSpot(before.get(moved[0])).activity, 'volley');
+  assert.notEqual(beachSpot(after.get(moved[0])).activity, 'volley');
+});
+test('people change their activity after a while and games stay complete', () => {
+  let seed = 11; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (const n of [1, 2, 3, 7, 16, 28, 29, 30]) {
+    const ids = Array.from({ length: n }, (_, i) => 'p' + i);
+    let map = allocateBeach(new Map(), ids), now = 1000; const since = new Map(ids.map(id => [id, now])), done = new Map(ids.map(id => [id, new Set([beachLabel(map.get(id))])]));
+    assert.equal(rotateBeach(map, since, now + BORED_MS - 1, random), null); // nobody is bored yet
+    for (let step = 0; step < 1500; step++) {
+      now += 5000; const next = rotateBeach(map, since, now, random); if (!next) continue;
+      const moved = ids.filter(id => next.get(id) !== map.get(id)); assert.ok(moved.length >= 1 && moved.length <= 2);
+      assert.equal(new Set(next.values()).size, n);
+      for (const [a, b] of BEACH_PAIRS) { const used = new Set(next.values()); assert.equal(used.has(a), used.has(b)); }
+      for (const id of moved) { since.set(id, now); done.get(id).add(beachLabel(next.get(id))); }
+      map = next;
+    }
+    for (const id of ids) assert.ok(done.get(id).size >= 5, `${id} of ${n} tried ${done.get(id).size} activities`);
+  }
 });
