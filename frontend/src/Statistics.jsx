@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { competency, isMockBoard } from './competencies.js';
+import { STAFF_HOME } from './mock/data.js';
 import { roles } from './office-model.js';
 import { StaffAvatar } from './StaffAvatar.jsx';
 import { DayPager, PeriodFilter, defaultRange, periodQuery, sourceNote } from './PeriodFilter.jsx';
@@ -23,8 +25,8 @@ function DailyBars({ daily, field, label }) {
     <div className="bars">{daily.map((d, i) => <div key={d.date} className="bar-slot" title={`${dayLabel(d.date)}: ${n(d[field])}`}>
       <div className="bar" style={{ height: `${d[field] ? Math.max(2, 100 * d[field] / max) : 0}%` }} /><small>{barLabel(daily, i)}</small></div>)}</div></figure>;
 }
-function Person({ e, boards, size = 26 }) {
-  return <span className="person"><StaffAvatar gender={e.gender} look={e.look} size={size} title={e.name} /><span><strong>{e.name}</strong><small>{boards.find(b => b.id === e.homeBoardId)?.name ?? e.homeBoardId}</small></span></span>;
+function Person({ e, size = 26 }) {
+  return <span className="person"><StaffAvatar gender={e.gender} look={e.look} size={size} title={e.name} /><span><strong>{e.name}</strong><small>{competency(STAFF_HOME[e.id] ?? e.homeBoardId).name}</small></span></span>;
 }
 
 export default function Statistics({ boards }) {
@@ -41,16 +43,15 @@ export default function Statistics({ boards }) {
   }, [period, date, range, board, withoutPr]);
   const pages = dayPages(data?.daily ?? [], activeDay, fromEnd);
   const t = data?.totals, days = t ? (period === 'all' ? t.days : t.elapsedDays) : 1;
-  const boardName = id => boards.find(b => b.id === id)?.name ?? id;
+  const boardName = id => competency(id).name;
   return <section className="stats-page">
-    <div className="board-heading"><div><p className="eyebrow">СТАТИСТИКА АГЕНТОВ</p><h1>Статистика</h1>
-      <p className="muted">История копится с {data?.historyStartsAt ? new Date(data.historyStartsAt).toLocaleDateString('ru-RU') : 'первого запуска после обновления'} и хранится бессрочно. Время — {data?.timeZone ?? 'Europe/Moscow'}. Токены бесплатные и в рейтинге не учитываются.</p></div></div>
     <div className="stats-filters" role="group" aria-label="Фильтры статистики">
       <PeriodFilter period={period} setPeriod={setPeriod} date={date} setDate={setDate} range={range} setRange={setRange} serverDate={data?.date} />
-      <label>Доска <select value={board} onChange={e => setBoard(e.target.value)}><option value="all">Все доски</option>{boards.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label>Компетенция <select value={board} onChange={e => setBoard(e.target.value)}><option value="all">Все компетенции</option>{boards.filter(b => !isMockBoard(b.id)).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
       <label className="check" title="Задача с PR — та, по которой хотя бы один запуск создал PR"><input type="checkbox" checked={withoutPr} onChange={e => setWithoutPr(e.target.checked)} /> Учитывать задачи без PR</label>
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
+    <p className="muted page-note">История копится с {data?.historyStartsAt ? new Date(data.historyStartsAt).toLocaleDateString('ru-RU') : 'первого запуска после обновления'} и хранится бессрочно. Время — {data?.timeZone ?? 'Europe/Moscow'}. Токены бесплатные и в рейтинге не учитываются.</p>
     {!data ? <div className="empty">Загрузка статистики…</div> : <>
       <div className="stat-tiles">
         <Tile label="Запуски" value={n(t.runs)} note={`в среднем ${avg(t.runs, days)} в день · ${dur(t.averageRunSeconds)} на запуск`} />
@@ -61,7 +62,7 @@ export default function Statistics({ boards }) {
         <Tile label="Bitbucket PR" value={n(t.pullRequests)} note={`комментарии ${n(t.prComments)} · задачи ${n(t.prTasks)} · ${avg(t.pullRequests, days)} PR в день`} />
       </div>
 
-      <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ПО ДНЯМ</p><h2>Динамика</h2></div></div>
+      <section className="stats-card"><div className="section-heading"><div><h2>Динамика</h2></div></div>
         <DayPager pages={pages} setFromEnd={setFromEnd} />
         {pages.total > 0 && <div className="bars-row"><DailyBars daily={pages.days} field="tokens" label="Токены" /><DailyBars daily={pages.days} field="runs" label="Запуски" /></div>}
         <div className="table-wrap"><table><thead><tr><th>День</th><th>Запуски</th><th>Сбои</th><th>Ошибки</th><th>Токены</th><th>PR</th><th>Комментарии PR</th><th>Задачи PR</th></tr></thead>
@@ -71,10 +72,10 @@ export default function Statistics({ boards }) {
         <p className="roster-note">Bitbucket: {sourceNote(data.sources?.pullRequests, 'pr')}. Дни без активности не показываются, по 25 активных дней на страницу. «Итого» и «Среднее» — за весь период; среднее считается по прошедшим дням периода с начала истории ({days}).</p>
       </section>
 
-      <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">НОМИНАЦИЯ · {data.employeeOfMonth[0]?.month}</p><h2>Сотрудник месяца</h2></div></div>
-        <div className="eom-grid">{data.employeeOfMonth.map(b => <article key={b.boardId} className="eom">
-          <small>{b.name}</small>
-          {b.winner ? <><div className="eom-winner"><StaffAvatar gender={b.winner.gender} look={b.winner.look} size={40} title={b.winner.name} /><div><strong>🏆 {b.winner.name}</strong><span>{n(b.winner.score)} очков · {b.winner.tasks} задач</span></div></div>
+      <section className="stats-card"><div className="section-heading"><div><h2>Сотрудник месяца</h2><p className="muted">{data.employeeOfMonth[0]?.month && new Date(data.employeeOfMonth[0].month + '-01T00:00:00').toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}</p></div></div>
+        <div className="eom-grid">{data.employeeOfMonth.map(b => <article key={b.boardId} className="eom" data-tone={b.boardId}>
+          <div className="eom-winner"><div><small>{boardName(b.boardId)}</small>{b.winner && <><strong>{b.winner.name}</strong><span>{n(b.winner.score)} очков · {b.winner.tasks} задач</span></>}</div>{b.winner && <StaffAvatar gender={b.winner.gender} look={b.winner.look} size={76} title={b.winner.name} />}</div>
+          {b.winner ? <>
             <p>С первого раза {b.winner.acceptedFirstTry}, после доработки {b.winner.acceptedAfterRework}, возвратов {b.winner.reworks}, сбоев {b.winner.failures}, ревью {b.winner.reviewsDone}, PR {b.winner.pullRequests}</p>
             {b.runnersUp.length > 0 && <p className="muted">Далее: {b.runnersUp.map(r => `${r.name} (${r.score})`).join(', ')}</p>}</>
             : <p className="muted">Пока нет кандидата: нужно не меньше 3 задач за месяц на этой доске.</p>}
@@ -82,31 +83,31 @@ export default function Statistics({ boards }) {
         <p className="roster-note">Очки за календарный месяц по задачам доски: +10 принято с первого раза, +6 после доработки, −3 за возврат, −5 за сбой, +2 за проведённое ревью, +1 за PR. При равенстве выше тот, у кого меньше среднее время задачи. Токены не учитываются.</p>
       </section>
 
-      <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ОБЩИЙ ПУЛ</p><h2>Сотрудники</h2></div></div>
-        <div className="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Очки</th><th>Запуски (исп./крит.)</th><th>С 1-го раза</th><th>После доработки</th><th>Возвраты</th><th>Сбои</th><th>Ревью</th><th>PR / комм. / задачи</th><th>Ср. задача</th><th>На других досках</th><th>Токены</th></tr></thead>
-          <tbody>{data.employees.map(e => <tr key={e.id}><td><Person e={e} boards={boards} /></td><td><strong>{n(e.score)}</strong></td><td>{e.executorRuns} / {e.criticRuns}</td><td>{e.acceptedFirstTry}</td><td>{e.acceptedAfterRework}</td><td>{e.reworks}</td><td>{e.failures}</td><td>{e.reviewsDone}</td><td>{e.pullRequests} / {e.prComments} / {e.prTasks}</td><td>{dur(e.averageTaskSeconds)}</td><td>{e.otherBoardRuns}</td><td>{n(e.tokens)}</td></tr>)}</tbody></table></div>
+      <section className="stats-card"><div className="section-heading"><div><h2>Сотрудники</h2></div></div>
+        <div className="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Очки</th><th>Запуски (исп./крит.)</th><th>С 1-го раза</th><th>После доработки</th><th>Возвраты</th><th>Сбои</th><th>Ревью</th><th>PR / комм. / задачи</th><th>Ср. задача</th><th>В других компетенциях</th><th>Токены</th></tr></thead>
+          <tbody>{data.employees.map(e => <tr key={e.id}><td><Person e={e} /></td><td><strong>{n(e.score)}</strong></td><td>{e.executorRuns} / {e.criticRuns}</td><td>{e.acceptedFirstTry}</td><td>{e.acceptedAfterRework}</td><td>{e.reworks}</td><td>{e.failures}</td><td>{e.reviewsDone}</td><td>{e.pullRequests} / {e.prComments} / {e.prTasks}</td><td>{dur(e.averageTaskSeconds)}</td><td>{e.otherBoardRuns}</td><td>{n(e.tokens)}</td></tr>)}</tbody></table></div>
       </section>
 
       <div className="stats-split">
-        <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">НАДЁЖНОСТЬ</p><h2>Сбои по моделям</h2></div></div>
+        <section className="stats-card"><div className="section-heading"><div><h2>Сбои по моделям</h2></div></div>
           <div className="table-wrap"><table><thead><tr><th>Модель</th><th>Запуски</th><th>Сбои</th><th>% сбоев</th><th>Токены</th></tr></thead>
             <tbody>{data.byModel.map(m => <tr key={m.model}><td>{m.model || 'по умолчанию Gigacode'}</td><td>{n(m.runs)}</td><td>{n(m.failures)}</td><td>{pct(m.failurePercent)}</td><td>{n(m.tokens)}</td></tr>)}
               {!data.byModel.length && <tr><td colSpan="5" className="muted">Нет запусков за период</td></tr>}</tbody></table></div>
           <p className="roster-note">Модель берётся из настроек доски в момент запуска (поле Model).</p></section>
-        <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">КОМАНДЫ</p><h2>По доскам</h2></div></div>
-          <div className="table-wrap"><table><thead><tr><th>Доска</th><th>Запуски</th><th>Сбои</th><th>Ошибки</th><th>Принято</th><th>Токены</th><th>PR</th></tr></thead>
-            <tbody>{data.byBoard.filter(b => board === 'all' || b.boardId === board).map(b => <tr key={b.boardId}><td>{b.name}</td><td>{n(b.runs)}</td><td>{n(b.failures)}</td><td>{n(b.errors)}</td><td>{n(b.accepted)}</td><td>{n(b.tokens)}</td><td>{n(b.pullRequests)}</td></tr>)}</tbody>
+        <section className="stats-card"><div className="section-heading"><div><h2>По компетенциям</h2></div></div>
+          <div className="table-wrap"><table><thead><tr><th>Компетенция</th><th>Запуски</th><th>Сбои</th><th>Ошибки</th><th>Принято</th><th>Токены</th><th>PR</th></tr></thead>
+            <tbody>{data.byBoard.filter(b => board === 'all' || b.boardId === board).map(b => <tr key={b.boardId}><td>{boardName(b.boardId)}</td><td>{n(b.runs)}</td><td>{n(b.failures)}</td><td>{n(b.errors)}</td><td>{n(b.accepted)}</td><td>{n(b.tokens)}</td><td>{n(b.pullRequests)}</td></tr>)}</tbody>
             {board === 'all' && <tfoot><tr><th>Всего</th><th>{n(t.runs)}</th><th>{n(t.failures)}</th><th>{n(t.errors)}</th><th>{n(t.accepted)}</th><th>{n(t.tokens.total)}</th><th>{n(t.pullRequests)}</th></tr></tfoot>}</table></div></section>
       </div>
 
-      <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ТОКЕНЫ</p><h2>По сессиям <span className="count">{t.sessions}</span></h2></div></div>
-        <div className="table-wrap"><table><thead><tr><th>Сессия</th><th>Сотрудник</th><th>Роль</th><th>Доска</th><th>Запуски</th><th>Входящие</th><th>Исходящие</th><th>Кеш</th><th>Всего</th></tr></thead>
+      <section className="stats-card"><div className="section-heading"><div><h2>По сессиям <span className="count">{t.sessions}</span></h2></div></div>
+        <div className="table-wrap"><table><thead><tr><th>Сессия</th><th>Сотрудник</th><th>Роль</th><th>Компетенция</th><th>Запуски</th><th>Входящие</th><th>Исходящие</th><th>Кеш</th><th>Всего</th></tr></thead>
           <tbody>{data.sessions.map(s => <tr key={s.sessionId}><td><code>{s.sessionId.slice(0, 18)}</code></td><td>{s.employee ?? '—'}</td><td>{roles[s.role] ?? s.role}</td><td>{boardName(s.boardId)}</td><td>{s.runs}</td><td>{n(s.input)}</td><td>{n(s.output)}</td><td>{n(s.cached)}</td><td><strong>{n(s.total)}</strong></td></tr>)}
             {!data.sessions.length && <tr><td colSpan="9" className="muted">Нет сессий за период</td></tr>}</tbody></table></div>
         <p className="roster-note">Входящие {n(t.tokens.input)} · исходящие {n(t.tokens.output)} · кеш {n(t.tokens.cached)}. Показаны 30 самых затратных сессий. Токены: {sourceNote(data.sources?.tokens, 'tokens')}.</p>
       </section>
 
-      <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ЗАБАВНЫЕ ФАКТЫ</p><h2>А ещё…</h2></div></div>
+      <section className="stats-card"><div className="section-heading"><div><h2>А ещё…</h2></div></div>
         <div className="fun-grid">
           <div><span>⏰ Самый загруженный час</span><strong>{data.fun.busiestHour == null ? '—' : `${data.fun.busiestHour}:00–${data.fun.busiestHour + 1}:00`}</strong></div>
           <div><span>🐢 Самая долгая задача</span><strong>{data.fun.longestTask ? `${dur(data.fun.longestTask.seconds)}${data.fun.longestTask.employee ? ' · ' + data.fun.longestTask.employee : ''}` : '—'}</strong></div>

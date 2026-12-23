@@ -26,7 +26,7 @@ export function AuthenticationSettings({ notify }) {
       notify('Авторизация сохранена для всех досок');
     } catch (error) { notify(error.message); } finally { setBusy(false); }
   }
-  return <section className="detail-section">
+  return <section className="admin-plain">
     <h3>Авторизация Gigacode · все доски</h3>
     <p className="muted">При ошибке авторизации Gigacode бэкенд запускает скрипт и один раз возобновляет прежнюю сессию. Пустая команда отключает восстановление. Сохранение настройки само скрипт не запускает.</p>
     {error ? <p role="alert">{error} <button type="button" className="secondary small" onClick={() => setReload(value => value + 1)}>Повторить загрузку</button></p>

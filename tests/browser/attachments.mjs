@@ -26,7 +26,7 @@ try {
   await page.getByLabel('Описание задачи · промпт').fill(`Attachment UI ${stamp}`);
   await page.route('**/api/attachments', async route => { await new Promise(resolve => setTimeout(resolve, 700)); await route.continue(); });
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: '📎 Прикрепить файлы', exact: true }).click();
+  await page.getByRole('button', { name: 'Прикрепить файлы', exact: true }).click();
   await (await chooser).setFiles([
     { name: 'requirements.zip', mimeType: 'application/zip', buffer: zip },
     { name: 'image.bin', mimeType: 'application/octet-stream', buffer: Buffer.from([0, 255, 17, 34]) }

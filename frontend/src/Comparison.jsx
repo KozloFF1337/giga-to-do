@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { competency } from './competencies.js';
 import { DayPager, PeriodFilter, defaultRange, periodQuery, sourceNote } from './PeriodFilter.jsx';
 import { barLabel, dayPages } from './day-pages.js';
 
@@ -50,25 +51,23 @@ export default function Comparison({ boards }) {
   const colors = modelColors(names);
   const cycle = data?.config ? modelCycle(data.config) : [];
   return <section className="stats-page compare-page">
-    <div className="board-heading"><div><p className="eyebrow">A/B МОДЕЛЕЙ</p><h1>Сравнительный анализ</h1>
-      <p className="muted">Только задачи, взятые в сравнение: у каждой одна модель на исполнителя, ответы и критика. Задачи, начатые до включения, не учитываются. Время — {data?.timeZone ?? 'Europe/Moscow'}.</p></div></div>
     <div className="stats-filters" role="group" aria-label="Фильтры сравнения">
-      <label>Доска <select value={data?.board ?? board} onChange={e => setBoard(e.target.value)} disabled={!data?.boards?.length}>
-        {(data?.boards ?? []).map(b => <option key={b.id} value={b.id}>{b.name}{b.enabled ? '' : ' (выключено)'}</option>)}</select></label>
+      <label>Компетенция <select value={data?.board ?? board} onChange={e => setBoard(e.target.value)} disabled={!data?.boards?.length}>
+        {(data?.boards ?? []).map(b => <option key={b.id} value={b.id}>{competency(b.id).name}{b.enabled ? '' : ' (выключено)'}</option>)}</select></label>
       <PeriodFilter period={period} setPeriod={setPeriod} date={date} setDate={setDate} range={range} setRange={setRange} serverDate={data?.date} />
       <label className="check" title="Задача с PR — та, по которой хотя бы один запуск создал PR"><input type="checkbox" checked={withoutPr} onChange={e => setWithoutPr(e.target.checked)} /> Учитывать задачи без PR</label>
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
-    {!data ? <div className="empty">Загрузка сравнения…</div> : !data.board ? <div className="empty"><span className="empty-symbol">⚖</span>Сравнение ещё не включали. Откройте настройки доски → «Сравнение моделей», выберите модели и доли.</div> : <>
-      <section className="stats-card compare-config"><div className="section-heading"><div><p className="eyebrow">{data.name}</p>
-        <h2>{data.enabled ? 'Сравнение идёт' : 'Сравнение выключено — показана история'}</h2>
+    <p className="muted page-note">Только задачи, взятые в сравнение: у каждой одна модель на исполнителя, ответы и критика. Задачи, начатые до включения, не учитываются. Время — {data?.timeZone ?? 'Europe/Moscow'}.</p>
+    {!data ? <div className="empty">Загрузка сравнения…</div> : !data.board ? <div className="empty">Сравнение ещё не включали. Откройте «Администрирование» → «Агенты» → «Сравнение моделей», выберите модели и доли.</div> : <>
+      <section className="stats-card compare-config"><div className="section-heading"><div><h2>{competency(data.board).name}: {data.enabled ? 'сравнение идёт' : 'сравнение выключено, показана история'}</h2>
         <p className="muted">Включено впервые {data.since ? new Date(data.since).toLocaleDateString('ru-RU') : '—'}. Основная модель доски: {modelName(data.baseModel)}. Период: {dayLabel(data.fromDate)} — {dayLabel(data.toDate)} ({data.days} дн.).</p></div></div>
         {data.config.length > 0 && <div className="compare-legend">{data.config.map(m => <span key={m.model} className="legend-item"><Swatch color={colors[m.model]} /><strong>{m.model}</strong> доля {m.weight}</span>)}
           <span className="muted">Порядок задач: {cycle.join(' → ')} → …</span></div>}
       </section>
       <Verdict verdict={data.verdict} days={data.days} />
       {!data.models.length ? <div className="empty">За выбранный период задач в сравнении нет.</div> : <>
-        <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ПОКАЗАТЕЛИ</p><h2>Модели рядом</h2></div></div>
+        <section className="stats-card"><div className="section-heading"><div><h2>Модели рядом</h2></div></div>
           <div className="table-wrap"><table className="compare-table"><thead><tr><th>Показатель</th>{data.models.map(m => <th key={m.model}><span className="legend-item"><Swatch color={colors[m.model]} />{modelName(m.model)}{!m.configured && <small> (вне текущей настройки)</small>}</span></th>)}</tr></thead>
             <tbody>{COMPARE_METRICS.map(([key, label, kind, better]) => {
               const best = bestIndex(data.models, key, better);
@@ -76,7 +75,7 @@ export default function Comparison({ boards }) {
             })}</tbody></table></div>
           <p className="roster-note">★ — лучшее значение строки; ставится только у долей и средних, потому что у моделей разное число задач. «С первого раза» — доля задач с вердиктом, принятых без возвратов (задачи на доработке считаются неудачей). Сбои инфраструктуры (перезапуск, авторизация, git, сеть) не говорят о качестве модели и в лучшее не входят. Время до Done — от первого запуска задачи до принятия. PR: {sourceNote(data.sources?.pullRequests, 'pr')}. Токены: {sourceNote(data.sources?.tokens, 'tokens')}.</p>
         </section>
-        <section className="stats-card"><div className="section-heading"><div><p className="eyebrow">ПО ДНЯМ</p><h2>Динамика</h2></div>
+        <section className="stats-card"><div className="section-heading"><div><h2>Динамика</h2></div>
           <div className="compare-legend">{names.map(name => <span key={name} className="legend-item"><Swatch color={colors[name]} />{modelName(name)}</span>)}</div></div>
           <DayPager pages={pages} setFromEnd={setFromEnd} />
           {pages.total > 0 && <div className="bars-row"><DailyGroups daily={pages.days} names={names} colors={colors} field="tasks" label="Задачи" /><DailyGroups daily={pages.days} names={names} colors={colors} field="firstTry" label="Принято с первого раза" /></div>}

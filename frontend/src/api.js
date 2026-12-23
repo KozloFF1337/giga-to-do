@@ -1,4 +1,12 @@
+import { mockApi } from './mock/server.js';
+
+// Everything goes through here. What this backend does not have yet is answered by mock/server.js;
+// remove that call (and the folder) once the real endpoints are in place.
 export async function api(path, method = 'GET', data, signal) {
+  const mocked = await mockApi(path, method, data, signal, server);
+  return mocked === undefined ? server(path, method, data, signal) : mocked;
+}
+async function server(path, method = 'GET', data, signal) {
   const response = await fetch('/api/' + path, {
     method, signal, headers: data === undefined || data instanceof FormData ? {} : { 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : data instanceof FormData ? data : JSON.stringify(data)
@@ -12,8 +20,6 @@ export async function api(path, method = 'GET', data, signal) {
 }
 export const parse = (text, fallback = []) => { try { return JSON.parse(text); } catch { return fallback; } };
 export const date = value => new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
-export const stages = ['ToDo', 'InWork', 'InReview', 'Done'];
-export const names = { ToDo: 'To Do', InWork: 'In Work', InReview: 'In Review', Done: 'Done' };
 export const days = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 export function safeUrl(value) {
   try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; }

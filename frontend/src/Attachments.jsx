@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { Icon } from './ui.jsx';
 const size = bytes => bytes < 1024 ? `${bytes} Б` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} КБ` : `${(bytes / 1048576).toFixed(1)} МБ`;
 const fileCount = count => `${count} ${{ one: 'файл', few: 'файла', many: 'файлов', other: 'файлов' }[new Intl.PluralRules('ru').select(count)]}`;
 function ArchiveContents({ attachment, notify }) {
@@ -45,11 +46,11 @@ export function AttachmentPicker({ ids, onChange, disabled = false, initial = []
   }
   return <div className="attachments-picker">
     <input ref={input} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Файлы задачи" onChange={upload} disabled={disabled || uploading} />
-    <button type="button" className="secondary" disabled={disabled || uploading || ids.length >= 50} onClick={() => input.current.click()}>{uploading ? 'Загружаем и распаковываем…' : '📎 Прикрепить файлы'}</button>
+    <button type="button" className="secondary" disabled={disabled || uploading || ids.length >= 50} onClick={() => input.current.click()}><Icon name="clip" />{uploading ? 'Загружаем и распаковываем…' : 'Прикрепить файлы'}</button>
     <p className="muted attachment-hint">Любые типы файлов. Архивы распаковываются автоматически; оригиналы сохраняются.</p>
     {loadError && <p className="notice error">Не удалось загрузить список: {loadError}</p>}
     <div className="attachment-list">{ids.map(id => { const a = items.get(id); return <div className="attachment-item" key={id}>
-      <div className="attachment-top"><span className="attachment-icon">{a?.isArchive ? '▣' : '↳'}</span><div className="attachment-name">{a ? <a href={`/api/attachments/${id}/download`}>{a.fileName}</a> : <span>Загрузка сведений…</span>}<small>{a && `${size(a.size)} · ${a.state === 'Extracted' ? `Распаковано: ${fileCount(a.extractedFiles)}` : a.state === 'Failed' ? 'Не удалось распаковать' : 'Файл загружен'}`}</small></div>
+      <div className="attachment-top"><span className="attachment-icon"><Icon name={a?.isArchive ? 'archive' : 'file'} size={20} /></span><div className="attachment-name">{a ? <a href={`/api/attachments/${id}/download`}>{a.fileName}</a> : <span>Загрузка сведений…</span>}<small>{a && `${size(a.size)} · ${a.state === 'Extracted' ? `Распаковано: ${fileCount(a.extractedFiles)}` : a.state === 'Failed' ? 'Не удалось распаковать' : 'Файл загружен'}`}</small></div>
         <button type="button" className="secondary small" disabled={disabled || uploading} aria-label={`Убрать вложение ${a?.fileName || id}`} onClick={() => onChange(ids.filter(value => value !== id))}>×</button></div>
       {a?.error && <p className="attachment-error" role="status">{a.error} Оригинал доступен для скачивания.</p>}
       {a?.state === 'Extracted' && <ArchiveContents attachment={a} notify={notify} />}

@@ -16,9 +16,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 try {
   await api('runtime', 'PUT', { mode: 'Disabled' });
   await page.goto(base);
-  await page.getByRole('button', { name: '▧ Офис', exact: true }).click();
+  await page.getByRole('button', { name: 'Офис', exact: true }).click();
   await page.locator('#office-canvas[data-agents]').waitFor();
-  assert.equal(await page.locator('.department-strip>div').count(), 4);
+  assert.equal(await page.locator('.department-strip>div').count(), 7);
   // Actual service + Mock lifecycle, no fabricated Gigacode support.
   const { task } = await api('tasks', 'POST', { boardId: 'frontend', prompt: `Office browser ${Date.now()}`, humanReview: true });
   await api('runtime', 'PUT', { mode: 'Mock' });
