@@ -319,8 +319,8 @@ details[open] summary { margin-bottom: 10px; }
 .floor-count.live::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: #7bb593; box-shadow: 0 0 0 2px #fff; animation: pulse 1.6s ease-in-out infinite; }
 .floor-count.alert { background: #ffc9bd; color: #7d1f0d; }
 .floor-count.rest { background: #f3ead3; color: #6b5626; }
-.office-scene { position: relative; width: 100%; height: 620px; background: #e8edf2; }
-#office-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: pointer; }
+.office-scene { position: relative; width: 100%; background: #e8edf2; } /* the ratio comes from the scene */
+#office-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: pointer; }
 .office-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #e8edf2; color: var(--ink); font-size: 15px; }
 .office-caption { display: flex; justify-content: space-between; gap: 16px; padding: 11px 16px; color: var(--soft); font-size: 13px; }
 .office-caption a { color: inherit; white-space: nowrap; }
@@ -568,7 +568,6 @@ code { font: .93em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap
 .skill-grid .empty { grid-column: 1 / -1; }
 td input:not([type=checkbox]) { min-width: 140px; }
 
-@media (min-width: 1600px) { .office-scene { height: 720px; } }
 @media (max-width: 1560px) { .connection span, .view-label:has(+ .view-short) { display: none; } .view-short { display: inline; } }
 @media (max-width: 1420px) { .department-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } .views .icon { display: none; } .views button { padding-inline: 11px; } .topbar { gap: 14px; } }
 @media (max-width: 1180px) { .topbar { flex-wrap: wrap; } .views { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; } .views button { flex-shrink: 0; } .views .icon { display: block; } .tree { grid-template-columns: 310px minmax(0, 1fr); } }
@@ -608,7 +607,6 @@ td input:not([type=checkbox]) { min-width: 140px; }
   .department-strip, .fun-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .office-stage-head, .office-caption { flex-direction: column; align-items: flex-start; }
   .floor-picker { justify-content: flex-start; }
-  .office-scene { height: 400px; }
 }
 @media (max-width: 520px) {
   .hero, main { padding-inline: 16px; }

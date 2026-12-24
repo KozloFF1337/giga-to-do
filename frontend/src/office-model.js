@@ -94,15 +94,27 @@ export function buildFloors(desks, deskSlots, meetings, roomSlots) {
   }
   return floors;
 }
-// Room geometry on a 34×26 meeting floor: 3×2 rooms of 10×10 tiles, corridor at rows 12–13.
-export function roomGeometry(k) {
-  const col = 1 + (k % 3) * 11, top = k < 3, row = top ? 1 : 15;
+// Every scene is 34×26 tiles plus a wing: extra columns on both sides. The picture fills the whole
+// width of its block; when that would make it taller than the screen, the wings get wider instead.
+export const SCENE_COLS = 34, SCENE_ROWS = 26;
+const HEAD_ROOM = 190, MIN_HEIGHT = 620, MAX_WING = 14; // px of the page around the picture; tiles
+export const sceneCols = wing => SCENE_COLS + 2 * wing;
+export function sceneWing(width, viewportHeight) {
+  const tallest = Math.max(MIN_HEIGHT, viewportHeight - HEAD_ROOM);
+  return Math.min(MAX_WING, Math.max(0, Math.ceil((width * SCENE_ROWS / tallest - SCENE_COLS) / 2)));
+}
+// Room geometry on a meeting floor: 3×2 rooms of 10×10 tiles (wider with a wing, the table stays in
+// the middle), corridor at rows 12–13.
+export function roomGeometry(k, wing = 0) {
+  const side = 10 + Math.floor(2 * wing / 3), middle = 30 + 2 * wing - 2 * side, n = k % 3;
+  const col = [1, 2 + side, 3 + side + middle][n], width = n === 1 ? middle : side, inner = col + Math.floor((width - 10) / 2);
+  const top = k < 3, row = top ? 1 : 15;
   return {
-    col, row, top,
-    doorRow: top ? 11 : 14, doorCols: [col + 4, col + 5],
-    corridor: [col + 4 + (k % 2), top ? 12 : 13],
-    table: [col + 3, row + 4],
-    executorSeat: [col + 4, row + 4], criticSeat: [col + 4, row + 8]
+    col, row, top, width,
+    doorRow: top ? 11 : 14, doorCols: [inner + 4, inner + 5],
+    corridor: [inner + 4 + (k % 2), top ? 12 : 13],
+    table: [inner + 3, row + 4],
+    executorSeat: [inner + 4, row + 4], criticSeat: [inner + 4, row + 8]
   };
 }
 

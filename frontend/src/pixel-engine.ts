@@ -10,7 +10,7 @@ import { setCarpetSprites } from '../vendor/pixel-agents/webview-ui/src/office/s
 import { setProviderCapabilities } from '../vendor/pixel-agents/webview-ui/src/office/toolUtils.js';
 import { CharacterState, Direction, TILE_SIZE, TileType } from '../vendor/pixel-agents/webview-ui/src/office/types.js';
 import type { OfficeLayout, PlacedFurniture } from '../vendor/pixel-agents/webview-ui/src/office/types.js';
-import { advanceCastle, beachSpot, castleState, hobbyOf, onMattress, playsCards, roles, roomGeometry, ROOMS_PER_FLOOR, SEA_ROWS } from './office-model.js';
+import { advanceCastle, beachSpot, castleState, hobbyOf, onMattress, playsCards, roles, roomGeometry, ROOMS_PER_FLOOR, SCENE_COLS, SCENE_ROWS, sceneCols, SEA_ROWS } from './office-model.js';
 import { buildStaffCharacters, spriteIndex } from './staff-sprites.js';
 
 export interface OfficeAgent {
@@ -35,8 +35,9 @@ export function loadPixelAssets(): Promise<void> {
   }).catch(error => { loading = null; throw error; });
   return loading;
 }
-export function createOfficeLayout(): OfficeLayout {
-  const cols = 34, rows = 26;
+// `wing` is the number of extra columns on each side, see sceneWing in office-model.js.
+export function createOfficeLayout(wing = 0): OfficeLayout {
+  const cols = sceneCols(wing), rows = SCENE_ROWS;
   const tiles: OfficeLayout['tiles'] = [], tileColors: OfficeLayout['tileColors'] = [];
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
     const wall = row === 0 || row === rows - 1 || col === 0 || col === cols - 1;
@@ -45,53 +46,55 @@ export function createOfficeLayout(): OfficeLayout {
   }
   const furniture: PlacedFurniture[] = [];
   for (let i = 0; i < 20; i++) {
-    const col = 3 + (i % 5) * 6, row = 4 + Math.floor(i / 5) * 5;
+    const col = 15 + wing + (i % 5 - 2) * (6 + Math.floor(wing / 2.5)), row = 4 + Math.floor(i / 5) * 5;
     furniture.push({ uid: `desk-${i}`, type: 'DESK_FRONT', col, row },
       { uid: `pc-${i}`, type: 'PC_FRONT_OFF', col: col + 1, row: row - 1 },
       { uid: `seat-${i}`, type: 'CUSHIONED_CHAIR_BACK', col: col + 1, row: row + 2 });
   }
-  furniture.push({ uid: 'board', type: 'WHITEBOARD', col: 14, row: 1 },
+  furniture.push({ uid: 'board', type: 'WHITEBOARD', col: 14 + wing, row: 1 },
     { uid: 'plant-left', type: 'LARGE_PLANT', col: 1, row: 1 },
-    { uid: 'plant-right', type: 'LARGE_PLANT', col: 30, row: 1 },
-    { uid: 'shelf', type: 'DOUBLE_BOOKSHELF', col: 6, row: 1 },
+    { uid: 'plant-right', type: 'LARGE_PLANT', col: cols - 4, row: 1 },
+    { uid: 'shelf', type: 'DOUBLE_BOOKSHELF', col: 6 + Math.floor(wing / 2), row: 1 },
     { uid: 'sofa', type: 'SOFA_FRONT', col: 3, row: 23 },
-    { uid: 'coffee', type: 'COFFEE_TABLE', col: 28, row: 23 });
+    { uid: 'coffee', type: 'COFFEE_TABLE', col: cols - 6, row: 23 });
+  if (wing > 2) furniture.push({ uid: 'shelf-right', type: 'DOUBLE_BOOKSHELF', col: cols - 9 - Math.floor(wing / 2), row: 1 },
+    { uid: 'plant-sofa', type: 'PLANT', col: 1, row: 22 }, { uid: 'plant-coffee', type: 'PLANT_2', col: cols - 2, row: 22 });
   return { version: 1, layoutRevision: 1, cols, rows, tiles, tileColors, furniture, pets: [] };
 }
 // Meeting floor: 3×2 rooms (see roomGeometry) with a table, whiteboard and plant,
 // partition walls with a two-tile door to the corridor.
-export function createMeetingLayout(): OfficeLayout {
-  const cols = 34, rows = 26;
+export function createMeetingLayout(wing = 0): OfficeLayout {
+  const cols = sceneCols(wing), rows = SCENE_ROWS, walls = [1, 2].map(k => roomGeometry(k, wing).col - 1);
   const doors = new Set<string>();
-  for (let k = 0; k < ROOMS_PER_FLOOR; k++) { const g = roomGeometry(k); for (const c of g.doorCols) doors.add(`${c},${g.doorRow}`); }
+  for (let k = 0; k < ROOMS_PER_FLOOR; k++) { const g = roomGeometry(k, wing); for (const c of g.doorCols) doors.add(`${c},${g.doorRow}`); }
   const tiles: OfficeLayout['tiles'] = [], tileColors: OfficeLayout['tileColors'] = [];
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
     const outer = row === 0 || row === rows - 1 || col === 0 || col === cols - 1;
-    const partition = ((row === 11 || row === 14) || ((col === 11 || col === 22) && (row < 12 || row > 13))) && !doors.has(`${col},${row}`);
+    const partition = ((row === 11 || row === 14) || (walls.includes(col) && (row < 12 || row > 13))) && !doors.has(`${col},${row}`);
     const corridor = row === 12 || row === 13;
     tiles.push(outer || partition ? TileType.WALL : corridor ? TileType.FLOOR_1 : TileType.FLOOR_3);
     tileColors.push(outer || partition ? { h: 100, s: 15, b: -20, c: 0 } : corridor ? { h: 38, s: 18, b: 0, c: 0 } : { h: 200, s: 18, b: 8, c: 0 });
   }
   const furniture: PlacedFurniture[] = [];
   for (let k = 0; k < ROOMS_PER_FLOOR; k++) {
-    const g = roomGeometry(k), [tc, tr] = g.table;
+    const g = roomGeometry(k, wing), [tc, tr] = g.table;
     furniture.push({ uid: `table-${k}`, type: 'TABLE_FRONT', col: tc, row: tr });
     for (const dc of [-1, 0, 1]) {
       furniture.push({ uid: dc === 0 ? `room-${k}-executor` : `room-${k}-top${dc}`, type: 'CUSHIONED_CHAIR_FRONT', col: g.executorSeat[0] + dc, row: g.executorSeat[1] },
         { uid: dc === 0 ? `room-${k}-critic` : `room-${k}-bottom${dc}`, type: 'CUSHIONED_CHAIR_BACK', col: g.criticSeat[0] + dc, row: g.criticSeat[1] });
     }
-    furniture.push({ uid: `wb-${k}`, type: 'WHITEBOARD', col: g.top ? g.col + 4 : g.col + 1, row: g.row },
-      { uid: `plant-${k}`, type: 'PLANT', col: g.col + 8, row: g.row });
+    furniture.push({ uid: `wb-${k}`, type: 'WHITEBOARD', col: g.top ? g.table[0] + 1 : g.col + 1, row: g.row },
+      { uid: `plant-${k}`, type: 'PLANT', col: g.col + g.width - 2, row: g.row });
   }
-  furniture.push({ uid: 'c-plant-l', type: 'LARGE_PLANT', col: 1, row: 12 }, { uid: 'c-plant-r', type: 'LARGE_PLANT', col: 31, row: 12 });
+  furniture.push({ uid: 'c-plant-l', type: 'LARGE_PLANT', col: 1, row: 12 }, { uid: 'c-plant-r', type: 'LARGE_PLANT', col: cols - 3, row: 12 });
   return { version: 1, layoutRevision: 1, cols, rows, tiles, tileColors, furniture, pets: [] };
 }
 
 // Beach (rest zone): the engine draws only the sand; drawBeach paints everything else —
 // sea, surf, palms, volleyball court, bar, sand castle, loungers and the people (staff sprites)
 // doing beach things. Pixel Agents has no beach furniture, so nothing comes from its catalog.
-export function createBeachLayout(): OfficeLayout {
-  const cols = 34, rows = 26;
+export function createBeachLayout(wing = 0): OfficeLayout {
+  const cols = sceneCols(wing), rows = SCENE_ROWS;
   const tiles: OfficeLayout['tiles'] = [], tileColors: OfficeLayout['tileColors'] = [];
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
     tiles.push(row < SEA_ROWS ? TileType.VOID : TileType.FLOOR_1);
@@ -104,7 +107,7 @@ export interface BeachPerson { key: string; palette: number; label: string; spot
 
 const UMBRELLAS = ['#e0574a', '#2f7fc1', '#f2a33a', '#3d9b6a'];
 const FLOAT_COLORS = ['#ff6b6b', '#ffd23f', '#4ecdc4', '#ff9f1c', '#c77dff', '#80ed99'];
-// Positions in tile units (feet point). The scene is 34×26 tiles.
+// Positions in tile units (feet point) on the middle 34×26 tiles; the wings lie at x < 0 and x > 34.
 const LOUNGERS = [[3, 10.2], [6, 10.2], [9.6, 10.2], [12.6, 10.2], [19.4, 10.2], [22.4, 10.2], [26, 10.2], [29, 10.2]];
 const SWIMS = [[6, 4.6], [10.5, 5.6], [14, 3.8], [27.5, 5.2], [23, 3.4], [30.5, 3.6]];
 const BAR = [[2.8, 23.7], [5.2, 23.7], [7.6, 23.7]];
@@ -157,13 +160,13 @@ function treasureHunt(time: number) {
 // slides back, leaving a foam line and wet sand that dries. Painted in narrow pixel columns; each
 // column has its own small delay and reach, so the edge is never a straight moving line.
 const SURF_PERIOD = 5.5, RUN_UP = 0.3; // share of the period the water moves up the sand
-function drawSurf(ctx: CanvasRenderingContext2D, X: (c: number) => number, Y: (r: number) => number, zoom: number, time: number) {
+function drawSurf(ctx: CanvasRenderingContext2D, X: (c: number) => number, Y: (r: number) => number, zoom: number, time: number, wing: number) {
   const px = 1 / TILE_SIZE, step = 2 * px, snap = (v: number) => Math.round(v * TILE_SIZE) / TILE_SIZE;
   const noise = (a: number, b: number) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
   const fill = (c: number, from: number, to: number, color: string) => { if (to > from) { const x = Math.round(X(c)), y = Math.round(Y(from)); ctx.fillStyle = color; ctx.fillRect(x, y, Math.round(X(c + step)) - x, Math.round(Y(to)) - y); } }; // whole device pixels: translucent columns must not overlap
   const reach = (c: number, wave: number) => 0.46 + 0.2 * Math.sin(c * 0.55 + wave * 2.1) + 0.08 * Math.sin(c * 1.7 + wave * 1.3);
   const wet = (age: number) => 0.34 * Math.max(0, 1 - age / 1.35); // age in periods since the water was there
-  for (let n = 0, c = 0; c < 34; n++, c = n * step) {
+  for (let n = -wing / step, c = -wing; c < SCENE_COLS + wing; n++, c = n * step) {
     const coast = SEA_ROWS + 0.16 + 0.1 * Math.sin(c * 0.35) + 0.05 * Math.sin(c * 0.9 + 1);
     const at = time / SURF_PERIOD + 10 - 0.05 * Math.sin(c * 0.42) - 0.025 * Math.sin(c * 1.1 + 2), wave = Math.floor(at), u = at - wave;
     const top = coast + reach(c, wave), before = coast + reach(c, wave - 1), running = u < RUN_UP;
@@ -210,9 +213,9 @@ function swimPoint(i: number, time: number) {
   const [sx, sy] = SWIMS[i % SWIMS.length], bob = Math.sin(time * 2.2 + i) * 0.08;
   return onMattress(i) ? [sx + Math.sin(time * 0.15 + i) * 1.5, sy + bob * 0.6] : [sx + Math.sin(time * 0.4 + i) * 1.2, sy + bob];
 }
-function surfPoint(time: number) { // back and forth inside the scene (x 2…32), turning at each end
-  const span = 30, d = (time * 2.2) % (2 * span);
-  return { x: 2 + (d < span ? d : 2 * span - d), y: 2.6 + Math.sin(time * 1.5) * 0.25, forward: d < span };
+function surfPoint(time: number, wing: number) { // back and forth inside the scene, turning 2 tiles before each end
+  const span = 30 + 2 * wing, d = (time * 2.2) % (2 * span);
+  return { x: 2 - wing + (d < span ? d : 2 * span - d), y: 2.6 + Math.sin(time * 1.5) * 0.25, forward: d < span };
 }
 function builderPoint(i: number, time: number) { // dig 2 s, carry, shape the sand, walk back: 6 s in all
   const { pit, wall } = CASTLE.builders[i % 2], t = (time + i * 3) % 6;
@@ -220,11 +223,11 @@ function builderPoint(i: number, time: number) { // dig 2 s, carry, shape the sa
   return [pit[0] + (wall[0] - pit[0]) * k, pit[1] + (wall[1] - pit[1]) * k];
 }
 // The place of a spot right now; people who change their activity walk there.
-function spotPoint(spot: number, time: number): number[] {
+function spotPoint(spot: number, time: number, wing: number): number[] {
   const { activity, index: i } = beachSpot(spot);
   if (activity === 'volley') return (i % 2 ? COURT.right : COURT.left)[(i / 2) | 0];
   if (activity === 'swim') return swimPoint(i, time);
-  if (activity === 'surf') { const { x, y } = surfPoint(time); return [x, y]; }
+  if (activity === 'surf') { const { x, y } = surfPoint(time, wing); return [x, y]; }
   if (activity === 'bar') return BAR[i % BAR.length];
   if (activity === 'castle') return builderPoint(i, time);
   if (activity === 'lounge') {
@@ -261,13 +264,93 @@ export function beachPath(a: number[], b: number[]): number[][] {
   if (length[last] === Infinity) return [a, b];
   const path = [b]; for (let i = before[last]; ; i = before[i]) { path.unshift(points[i]); if (!i) return path; }
 }
+// ── The wings of the beach ───────────────────────────────────────────────────
+// Decoration beside the middle 34 tiles, nobody uses it. Small things are painted in sprite pixels
+// around an anchor point on the ground.
+type Place = (c: number) => number;
+function wingPalms(wing: number): number[][] {
+  const right = SCENE_COLS + wing;
+  return [...(wing > 1 ? [[0.9 - wing, 20.6], [right - 1.3, 17.2]] : []), ...(wing > 8 ? [[-wing * 0.4, 20.2], [SCENE_COLS + wing * 0.42, 20.4]] : [])];
+}
+function drawSeaWings(ctx: CanvasRenderingContext2D, X: Place, Y: Place, zoom: number, time: number, wing: number) {
+  const at = (c: number, r: number) => (x: number, y: number, w: number, h: number, color: string) => { ctx.fillStyle = color; ctx.fillRect(Math.round(X(c)) + x * zoom, Math.round(Y(r)) + y * zoom, w * zoom, h * zoom); };
+  // A sailing boat far out on the right.
+  const boat = at(SCENE_COLS + wing * 0.5 + Math.sin(time * 0.1) * wing * 0.15, 3.1 + Math.sin(time * 1.1) * 0.06);
+  boat(-17, 0, 34, 2, '#ffffff40');
+  boat(0, -30, 1, 24, '#6b4a2e');
+  for (let k = 0; k < 11; k++) { boat(2, -28 + k * 2, 1 + k, 2, k % 4 === 3 ? '#d9776a' : '#f3efe4'); if (k > 1) boat(-1 - k * 0.7, -28 + k * 2, k * 0.7, 2, '#dcd6c6'); }
+  boat(-13, -6, 27, 2, '#a8714a'); boat(-12, -4, 25, 2, '#8a5836'); boat(-10, -2, 21, 2, '#6b4229');
+  // Two buoys on the left mark the end of the swimming area.
+  for (const n of [0, 1]) {
+    const buoy = at(-wing * (0.3 + n * 0.42), 2.6 + n * 1.9 + Math.sin(time * 1.6 + n * 2) * 0.09);
+    buoy(-6, 0, 12, 1, '#ffffff55'); buoy(-3, -5, 6, 5, '#d9634f'); buoy(-3, -3, 6, 1, '#f3efe4'); buoy(-2, -7, 4, 2, '#d9634f'); buoy(0, -11, 1, 4, '#5a4a40');
+    if (Math.sin(time * 2 + n * 3) > 0.6) buoy(-1, -13, 3, 2, '#ffe08a');
+  }
+}
+function beachWings(ctx: CanvasRenderingContext2D, X: Place, Y: Place, zoom: number, time: number, wing: number): [number, () => void][] {
+  if (wing < 4) return [];
+  const out: [number, () => void][] = [], T = TILE_SIZE * zoom;
+  type Box = (x: number, y: number, w: number, h: number, color: string) => void;
+  const put = (c: number, r: number, shade: number, draw: (box: Box) => void) => out.push([r, () => {
+    ctx.fillStyle = '#7a5a2a33'; ctx.beginPath(); ctx.ellipse(X(c), Y(r), shade * T, shade * T * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+    const x0 = Math.round(X(c)), y0 = Math.round(Y(r));
+    draw((x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x0 + x * zoom, y0 + y * zoom, w * zoom, h * zoom); });
+  }]);
+  // Changing cabins on the left, as many as fit.
+  const colors = [['#6f9fb5', '#5a869b'], ['#d98f7c', '#bd7665'], ['#8fae86', '#77956f'], ['#d9b36c', '#bd9853'], ['#a394b8', '#897a9e']];
+  for (let n = 0, c = 1.5 - wing; c < -0.6; n++, c += 2.3) put(c, 12.4, 1, box => {
+    const [wall, stripe] = colors[n % colors.length];
+    box(-12, -30, 24, 30, wall); for (let x = -12; x < 12; x += 6) box(x, -30, 3, 30, '#f1ebdd');
+    box(-12, -30, 24, 2, '#00000022'); box(-12, -1, 24, 1, '#00000033');
+    for (let k = 0; k < 7; k++) box(-2 - k * 2, -44 + k * 2, 4 + k * 4, 2, k % 2 ? stripe : wall); // roof
+    box(-6, -22, 12, 22, stripe); box(-5, -21, 10, 21, wall); box(-3, -18, 6, 4, '#5b4a3c'); box(3, -10, 1, 2, '#f1ebdd');
+  });
+  // A bonfire with two logs to sit on.
+  put(-wing * 0.45, 16.7, 0.9, box => {
+    for (const side of [-1, 1]) { box(side * 17 - 4, -5, 8, 5, '#8a6040'); box(side * 17 - 4, -5, 8, 2, '#a67a53'); box(side * 17 + (side > 0 ? -4 : 2), -4, 2, 3, '#c99f72'); }
+    for (const [x, y] of [[-8, -2], [-4, 0], [2, 0], [6, -2]]) box(x, y - 1, 3, 3, '#8d8d86');
+    box(-6, -4, 12, 2, '#6b4530'); box(-4, -6, 8, 2, '#7d5238');
+    for (let k = 0; k < 5; k++) { const h = 6 + Math.round((Math.sin(time * 9 + k * 2.1) + 1) * (k === 2 ? 5 : 2.5)); box(-5 + k * 2, -5 - h, 2, h, '#e2803c'); box(-5 + k * 2, -5 - h * 0.55, 2, h * 0.55, '#f6cf6a'); }
+    for (let k = 0; k < 3; k++) { const u = (time * 0.5 + k / 3) % 1; box(Math.sin(k * 5 + time) * 4, -16 - u * 18, 1, 1, `rgba(246, 180, 90, ${1 - u})`); }
+  });
+  // A rowing boat pulled up on the sand.
+  put(-wing * 0.5, 24.8, 1.7, box => {
+    box(-24, -11, 48, 3, '#e9e1cf'); box(-22, -8, 44, 3, '#5d8ea6'); box(-20, -5, 40, 3, '#4d7b92'); box(-16, -2, 32, 2, '#3d6377');
+    box(-20, -13, 40, 2, '#7a5236'); box(-10, -13, 4, 3, '#a67a53'); box(6, -13, 4, 3, '#a67a53');
+    for (let k = 0; k < 9; k++) box(-14 + k * 3, -15 - k, 3, 1, '#c99f72'); box(13, -26, 6, 3, '#c99f72');
+  });
+  // The lifeguard's tower on the right.
+  put(SCENE_COLS + wing * 0.52, 13.2, 1.2, box => {
+    for (const x of [-13, 11]) box(x, -22, 2, 22, '#a67a53'); box(-11, -12, 22, 1, '#8a6040');
+    for (let k = 0; k < 6; k++) box(-3, -19 + k * 3, 6, 1, '#c99f72'); box(-4, -21, 1, 21, '#8a6040'); box(3, -21, 1, 21, '#8a6040');
+    box(-16, -25, 32, 3, '#c99f72'); box(-16, -22, 32, 1, '#8a6040');
+    box(-12, -42, 24, 17, '#f1ebdd'); box(-8, -38, 16, 9, '#5f8ba0'); box(-8, -38, 16, 2, '#7ba7bb'); box(-1, -38, 1, 9, '#f1ebdd');
+    for (const x of [-16, 14]) box(x, -33, 1, 8, '#8a6040'); box(-16, -33, 4, 1, '#8a6040'); box(12, -33, 4, 1, '#8a6040');
+    box(-17, -45, 34, 3, '#cf6a57'); box(-14, -48, 28, 3, '#dc7f6c'); box(-10, -50, 20, 2, '#cf6a57');
+    box(0, -64, 1, 14, '#8a6040'); for (let k = 0; k < 5; k++) box(1 + k * 2, -64 + Math.round(Math.sin(time * 4 - k)), 2, 6, k % 2 ? '#e9b34f' : '#d9634f');
+    box(8, -31, 6, 6, '#d9634f'); box(10, -29, 2, 2, '#f1ebdd'); box(10, -31, 2, 1, '#f1ebdd'); box(10, -26, 2, 1, '#f1ebdd');
+  });
+  // Surfboards stuck in the sand.
+  [['#6fa8b8', '#f1ebdd'], ['#e0a05a', '#c4574a'], ['#a5bf8a', '#f1ebdd']].forEach(([color, line], n) => put(SCENE_COLS + wing * 0.5 - 1.3 + n * 1.15, 18.6 + (n % 2) * 0.25, 0.4, box => {
+    const h = 32 - n * 2; box(-3, -h, 6, h, color); box(-4, -h + 5, 8, h - 11, color); box(-2, -h - 2, 4, 2, color); box(0, -h, 1, h, line); box(-4, -h + 12, 8, 2, line);
+  }));
+  // A picnic under an umbrella.
+  put(SCENE_COLS + wing * 0.55, 24.2, 1.6, box => {
+    box(-20, -9, 40, 9, '#efe6d2'); for (let x = -20; x < 20; x += 8) box(x, -9, 4, 9, '#cf7a68'); box(-20, -5, 40, 1, '#ffffff55');
+    box(6, -13, 9, 6, '#b98a55'); box(6, -13, 9, 1, '#d3a773'); box(8, -16, 5, 1, '#8a6040'); box(8, -15, 1, 2, '#8a6040'); box(12, -15, 1, 2, '#8a6040');
+    box(-14, -8, 5, 3, '#5f9a5a'); box(-13, -8, 3, 2, '#d9634f');
+    box(0, -38, 1, 32, '#8a6040');
+    for (let k = 0; k < 6; k++) { const w = 8 + k * 6; for (let x = 0; x < 4; x++) box(-w / 2 + x * w / 4, -42 + k * 2, w / 4, 2, x % 2 ? '#f1ebdd' : '#6f9fb5'); }
+  });
+  return out;
+}
 // Somebody on the way to a new spot.
 interface BeachWalker { palette: number; label: string; x: number; y: number; dir: number; }
 
-function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers: BeachWalker[], ox: number, oy: number, zoom: number, time: number, ratio: number, castleSeconds: number) {
-  const T = TILE_SIZE * zoom, X = (c: number) => ox + c * T, Y = (r: number) => oy + r * T;
+function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers: BeachWalker[], ox: number, oy: number, zoom: number, time: number, ratio: number, castleSeconds: number, wing: number) {
+  const T = TILE_SIZE * zoom, X = (c: number) => ox + (c + wing) * T, Y = (r: number) => oy + r * T, west = -wing, wide = sceneCols(wing);
   ctx.imageSmoothingEnabled = false;
-  ctx.save(); ctx.beginPath(); ctx.rect(X(0), Y(0), 34 * T, 26 * T); ctx.clip(); // nothing leaves the picture
+  ctx.save(); ctx.beginPath(); ctx.rect(X(west), Y(0), wide * T, SCENE_ROWS * T); ctx.clip(); // nothing leaves the picture
   const sprite = (palette: number, dir: number, frame: number) => getCachedSprite(getCharacterSprites(palette).walk[dir as 0][frame % 4], zoom);
   const shadow = (x: number, y: number, w = 0.45) => { ctx.fillStyle = '#7a5a2a33'; ctx.beginPath(); ctx.ellipse(X(x), Y(y), w * T, w * T * 0.35, 0, 0, Math.PI * 2); ctx.fill(); };
   const person = (palette: number, x: number, y: number, dir: number, frame: number, lift = 0) => {
@@ -285,19 +368,21 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers
   // Sea: depth gradient, sparkles, then the surf on the shore.
   const sea = ctx.createLinearGradient(0, Y(0), 0, Y(SEA_ROWS));
   sea.addColorStop(0, '#1d6fa5'); sea.addColorStop(0.5, '#3aa6c9'); sea.addColorStop(0.85, '#7fd8dc'); sea.addColorStop(1, '#a5e6df');
-  ctx.fillStyle = sea; ctx.fillRect(X(0), Y(0), 34 * T, Math.round(Y(SEA_ROWS)) - Y(0)); // ends on a whole pixel, where the surf starts
-  for (let r = 0; r < SEA_ROWS; r++) for (let c = 0; c < 34; c += 2.5) {
-    const shift = ((time * 0.5 + r * 1.3 + c * 0.7) % 2.5) * T;
+  ctx.fillStyle = sea; ctx.fillRect(X(west), Y(0), wide * T, Math.round(Y(SEA_ROWS)) - Y(0)); // ends on a whole pixel, where the surf starts
+  for (let r = 0; r < SEA_ROWS; r++) for (let c = west - 2.5; c < SCENE_COLS + wing; c += 2.5) {
+    const shift = ((time * 0.5 + r * 1.3 + (c - west) * 0.7) % 2.5) * T;
     ctx.fillStyle = `rgba(255,255,255,${0.18 + 0.12 * Math.sin(time * 2 + c + r)})`;
     ctx.fillRect(X(c) + shift, Y(r + 0.5), T * 0.8, Math.max(1, zoom));
   }
-  drawSurf(ctx, X, Y, zoom, time);
+  drawSurf(ctx, X, Y, zoom, time, wing);
   // Seagulls over the water.
   ctx.strokeStyle = '#f4f7f7'; ctx.lineWidth = Math.max(1, zoom * 0.8);
   for (let g = 0; g < 3; g++) {
-    const gx = (time * (1 + g * 0.3) + g * 11) % 38 - 2, gy = 1 + g * 0.7 + Math.sin(time + g) * 0.3, flap = Math.sin(time * 6 + g) * 0.15;
+    const gx = (time * (1 + g * 0.3) + g * 11) % (wide + 4) - 2 + west, gy = 1 + g * 0.7 + Math.sin(time + g) * 0.3, flap = Math.sin(time * 6 + g) * 0.15;
     ctx.beginPath(); ctx.moveTo(X(gx - 0.35), Y(gy - flap)); ctx.lineTo(X(gx), Y(gy + 0.12)); ctx.lineTo(X(gx + 0.35), Y(gy - flap)); ctx.stroke();
   }
+
+  if (wing > 3) drawSeaWings(ctx, X, Y, zoom, time, wing);
 
   // Who does what.
   const by: Record<string, BeachPerson[]> = {};
@@ -351,7 +436,7 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers
     labels.push([p.label, x, SWIMS[i % SWIMS.length][1] + 0.3]);
   }
   for (const [p] of list('surf')) {
-    const { x, y, forward } = surfPoint(time), back = forward ? -1 : 1;
+    const { x, y, forward } = surfPoint(time, wing), back = forward ? -1 : 1;
     ctx.fillStyle = '#ffffffaa'; ctx.beginPath(); ctx.ellipse(X(x + back * 1.1), Y(y + 0.05), T * 0.9, T * 0.18, 0, 0, Math.PI * 2); ctx.fill(); // wake
     ctx.fillStyle = '#ff7b54'; ctx.beginPath(); ctx.ellipse(X(x), Y(y), T * 0.95, T * 0.22, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff3'; ctx.fillRect(X(x - 0.8), Y(y - 0.03), T * 1.6, T * 0.06);
@@ -838,7 +923,8 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers
     ctx.fillRect(cx - T * 0.38, cy - T * 0.12, T * 0.12, T * 0.1); ctx.fillRect(cx + T * 0.26, cy - T * 0.12, T * 0.12, T * 0.1);
     ctx.fillStyle = '#222'; ctx.fillRect(cx - T * 0.08, cy - T * 0.12, zoom, zoom); ctx.fillRect(cx + T * 0.06, cy - T * 0.12, zoom, zoom);
   }]);
-  PALMS.forEach(([px, py], n) => scene.push([py, () => {
+  scene.push(...beachWings(ctx, X, Y, zoom, time, wing));
+  [...PALMS, ...wingPalms(wing)].forEach(([px, py], n) => scene.push([py, () => {
     const sway = Math.sin(time * 0.9 + n) * 0.08;
     shadow(px + 0.6, py, 1.1);
     ctx.fillStyle = '#8b6239';
@@ -876,14 +962,14 @@ export interface OfficePerson {
 // An empty chair with the name of a participant who is busy elsewhere.
 export interface OfficePlate { key: string; taskId: string; tile: [number, number]; text: string; }
 
-export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) => void, kind: 'work' | 'meet' | 'beach' = 'work') {
-  const office = new OfficeState(kind === 'meet' ? createMeetingLayout() : kind === 'beach' ? createBeachLayout() : createOfficeLayout());
+export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) => void, kind: 'work' | 'meet' | 'beach' = 'work', wing = 0) {
+  const office = new OfficeState(kind === 'meet' ? createMeetingLayout(wing) : kind === 'beach' ? createBeachLayout(wing) : createOfficeLayout(wing));
   let resting: BeachPerson[] = [], clock = 0, castleSeconds = 6;
   // Beach: who is on the way. A trip ends at the spot's current place, even if that place moves.
   const trips = new Map<string, { spot: number; path: number[][]; start: number; duration: number }>();
   const tripOf = (p: BeachPerson) => { const t = trips.get(p.key); return t && clock < t.start + t.duration ? t : null; };
   const placeOf = (key: string, spot: number) => { // the point and the direction of the current leg
-    const t = trips.get(key), to = spotPoint(spot, clock);
+    const t = trips.get(key), to = spotPoint(spot, clock, wing);
     if (!t || clock >= t.start + t.duration) return { at: to, leg: [0, 1] };
     const path = [...t.path.slice(0, -1), to], legs = path.slice(1).map((q, n) => Math.hypot(q[0] - path[n][0], q[1] - path[n][1]));
     let left = legs.reduce((a, b) => a + b, 0) * (clock - t.start) / t.duration, n = 0;
@@ -914,12 +1000,14 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
       if (kind === 'beach') castleSeconds = advanceCastle(castleSeconds, dt, resting.filter(p => beachSpot(p.spot).activity === 'castle' && !tripOf(p)).length);
     } },
     render(ctx) {
-      zoom = Math.max(0.1, Math.min(canvas.width / (36 * TILE_SIZE), canvas.height / (28 * TILE_SIZE)));
+      // The scene covers the canvas from edge to edge. A tile is a whole number of device pixels, so there are
+      // no seams between tiles; the few pixels too many are cut off evenly at the edges.
+      zoom = Math.max(1, Math.ceil(Math.max(canvas.width / office.layout.cols, canvas.height / office.layout.rows) - 0.01)) / TILE_SIZE;
       offset = renderFrame(ctx, canvas.width, canvas.height, office.tileMap, office.furniture, office.getCharacters(), zoom, 0, 0,
         { selectedAgentId: office.selectedAgentId, hoveredAgentId: null, hoveredTile: null, seats: office.seats, characters: office.characters },
         undefined, office.layout.tileColors, office.layout.cols, office.layout.rows);
       const ratio = window.devicePixelRatio || 1;
-      if (kind === 'beach') drawBeach(ctx, resting.filter(p => !tripOf(p)), walkersNow(), offset.offsetX, offset.offsetY, zoom, clock, ratio, castleSeconds);
+      if (kind === 'beach') drawBeach(ctx, resting.filter(p => !tripOf(p)), walkersNow(), offset.offsetX, offset.offsetY, zoom, clock, ratio, castleSeconds, wing);
       ctx.font = `${Math.max(8, Math.min(11, zoom * 5)) * ratio}px system-ui`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       for (const plate of plates) {
@@ -957,7 +1045,7 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
       const opening = !resting.length && !trips.size, present = new Set(people.map(p => p.key));
       for (const p of people) {
         const old = trips.get(p.key); if (old?.spot === p.spot) continue;
-        const path = beachPath(old ? placeOf(p.key, old.spot).at : [-0.8, 13], spotPoint(p.spot, clock));
+        const path = beachPath(old ? placeOf(p.key, old.spot).at : [-0.8 - wing, 13], spotPoint(p.spot, clock, wing));
         const length = path.slice(1).reduce((sum, q, n) => sum + Math.hypot(q[0] - path[n][0], q[1] - path[n][1]), 0);
         const duration = opening ? 0 : Math.max(0.6, length / 2.8);
         trips.set(p.key, { spot: p.spot, path, start: clock, duration });
@@ -981,6 +1069,7 @@ export function mountOffice(canvas: HTMLCanvasElement, selectTask: (id: string) 
             ch.x = ch.tileCol * TILE_SIZE + 8; ch.y = ch.tileRow * TILE_SIZE + 8; ch.state = CharacterState.IDLE;
           }
         }
+        office.characters.get(id!)!.palette = person.palette; // another critic may take the same chair
         const ch = office.characters.get(id!)!, exitKey = person.exit ? person.exit.join(',') : '';
         if (fresh || ch.isActive !== person.active || (!person.active && exits.get(person.key) !== exitKey)) {
           office.setAgentActive(id!, person.active);

@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agentStatus, allocateSeats, SEATS_PER_FLOOR } from '../src/office-model.js';
+import { agentStatus, allocateSeats, roomGeometry, SCENE_ROWS, sceneCols, sceneWing, SEATS_PER_FLOOR } from '../src/office-model.js';
+
+test('the scene fills the width of its block and is never taller than the screen allows', () => {
+  for (const [width, screen] of [[350, 844], [763, 747], [1000, 900], [1062, 900], [1396, 1000], [1440, 1300], [1440, 700]]) {
+    const wing = sceneWing(width, screen), height = width * SCENE_ROWS / sceneCols(wing);
+    assert.ok(Number.isInteger(wing) && wing >= 0); assert.ok(height <= Math.max(620, screen - 190), `${width}×${screen}: ${height}`);
+  }
+  assert.equal(sceneWing(763, 747), 0); assert.equal(sceneWing(1396, 1000), 6);
+});
+test('three rooms side by side take the whole width with any wing, the table stands inside', () => {
+  for (let wing = 0; wing <= 14; wing++) for (const row of [0, 3]) {
+    const rooms = [0, 1, 2].map(n => roomGeometry(row + n, wing));
+    assert.equal(rooms[0].col, 1); assert.equal(rooms[2].col + rooms[2].width, sceneCols(wing) - 1);
+    for (const n of [0, 1]) assert.equal(rooms[n].col + rooms[n].width + 1, rooms[n + 1].col); // one wall between
+    for (const r of rooms) assert.ok(r.width >= 10 && r.table[0] > r.col && r.table[0] + 3 < r.col + r.width);
+  }
+});
 
 test('100 active agents get unique seats on five floors; recent agents also fit', () => {
   const agents = Array.from({ length: 120 }, (_, i) => ({ id: String(i) }));
