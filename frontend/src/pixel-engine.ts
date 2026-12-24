@@ -18,7 +18,7 @@ export interface OfficeAgent {
   state: string; runner: string; needsAttention: boolean; waitingForReview: boolean; slot: number;
   employee?: { id: string; name: string; gender: 'F' | 'M'; look: number; boardId: string } | null;
 }
-// Recolored staff sprites (girls first, then boys); see staff-sprites.js.
+// Named staff sprites (girls first, then boys); see staff-sprites.js.
 let staffCharacters: any[] = [];
 export const getStaffCharacters = () => staffCharacters;
 // Palette of a staff member's fixed sprite; people without a staff record get a boy look by seat.
@@ -770,7 +770,7 @@ function drawBeach(ctx: CanvasRenderingContext2D, people: BeachPerson[], walkers
       labels.push([p.label, hx, hy + 0.15]);
       if (t > 5.4 && t < 7) bubbles.push(['❤️', home[0], home[1] - 1.75 - (t - 5.4) * 0.2]);
     } else if (hobby === 'yoga') {
-      const [mx, my] = MATS[i > 2 ? 1 : 0], t = (time + i * 2) % 24, skin = getCharacterSprites(p.palette).walk[Direction.DOWN][1][17]?.[8] || '#E9A384';
+      const [mx, my] = MATS[i > 2 ? 1 : 0], t = (time + i * 2) % 24, skin = getCharacterSprites(p.palette).walk[Direction.DOWN][1][22]?.[2] || '#E9A384';
       scene.push([my, () => {
         ctx.fillStyle = '#5b3f8c'; ctx.fillRect(X(mx - 1.25), Y(my - 0.3), T * 2.5, T * 0.55); ctx.fillStyle = '#8d6cc7'; ctx.fillRect(X(mx - 1.25), Y(my - 0.3), T * 2.5, T * 0.45);
         ctx.fillStyle = '#b39ae0'; ctx.fillRect(X(mx + 1.1), Y(my - 0.36), T * 0.22, T * 0.56);

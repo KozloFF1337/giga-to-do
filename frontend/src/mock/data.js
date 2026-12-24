@@ -1,13 +1,20 @@
 // Invented demo data for the parts of the interface this backend does not have yet.
-// No real people, chats, repositories or tickets here.
+// The people come from the staff pool; the cards, chats, repositories and tickets are all made up.
 import { COMPETENCIES } from '../competencies.js';
 
 // The pool on the server knows four boards; the three mock competencies borrow people from it.
-export const STAFF_HOME = { mariya: 'teamlead', oleg: 'teamlead', pavel: 'teamlead', ilya: 'teamlead', timur: 'generalist', gleb: 'generalist', fedor: 'generalist', vladimir: 'generalist', viktor: 'watch', leonid: 'watch', egor: 'watch' };
+export const STAFF_HOME = { oleg: 'teamlead', 'dmitriy-n': 'teamlead', ekaterina: 'teamlead', kirill: 'generalist', 'sergey-ch': 'generalist', kamil: 'generalist', vladimir: 'generalist', ruslan: 'watch', eduard: 'watch', ivan: 'watch' };
 
 // Mock cards on boards of the server are done by people who stay at home there.
-const AT_HOME = { analytics: ['anna', 'sergey'], backend: ['dmitriy', 'andrey', 'maksim'], frontend: ['artem', 'nikita', 'denis'], testing: ['elena', 'boris', 'grigoriy'] };
+const AT_HOME = { analytics: ['aleksandr', 'ilya-p', 'pavel-b', 'pavel-n'], backend: ['aleksey-k', 'aleksey-yu', 'andrey', 'mihail', 'sergey-t'], frontend: ['mariya', 'aleksey-s', 'dmitriy-k', 'egor', 'ilya-k'], testing: ['adelina', 'daniil', 'konstantin', 'roman', 'rustem'] };
 export const staffOf = boardId => AT_HOME[boardId] ?? Object.keys(STAFF_HOME).filter(p => STAFF_HOME[p] === boardId);
+// The first pool had invented names; saved cards move to the people who took those places.
+const TOOK_PLACE = { anna: 'ekaterina', elena: 'adelina', aleksey: 'aleksey-k', dmitriy: 'dmitriy-k', ilya: 'ilya-k', pavel: 'pavel-b', sergey: 'sergey-t', artem: 'aleksandr', boris: 'aleksey-s', denis: 'aleksey-yu', fedor: 'daniil', gleb: 'dmitriy-n', grigoriy: 'ilya-p', leonid: 'kamil', maksim: 'pavel-n', nikita: 'ruslan', stepan: 'rustem', timur: 'sergey-ch', viktor: 'eduard' };
+export function renameStaff(cards) {
+  const current = id => TOOK_PLACE[id] ?? id;
+  for (const { task, runs } of cards) { task.executorEmployeeId = current(task.executorEmployeeId); runs.forEach(r => { r.employeeId = current(r.employeeId); }); }
+  return cards;
+}
 const HOUR = 3600000;
 const id = () => crypto.randomUUID();
 let eventId = 1;

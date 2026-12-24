@@ -52,7 +52,7 @@
 ### Frontend (`frontend/src`)
 | Файл | Отвечает за |
 |---|---|
-| `staff-sprites.js`, `StaffAvatar.jsx` | 29 спрайтов: перекраска базовых Pixel Agents, аватарки |
+| `staff-sprites.js`, `portrait-parts.js`, `StaffAvatar.jsx` | 29 именных спрайтов: внешность каждого, нарисованные части головы, аватарки |
 | `office-model.js`, `pixel-engine.ts`, `Office.jsx` | Рабочие этажи (20 мест) и этажи переговорок (6 комнат), встречи, таблички, вкладки этажей с индикаторами |
 | `Statistics.jsx` | Вкладка «Статистика» |
 | `Comparison.jsx`, `compare-model.js` | Вкладка «Сравнительный анализ», порядок моделей, цвета моделей, метрики |
@@ -86,7 +86,7 @@ PUT /api/boards/{id}   + compareEnabled, compareModels[{model, weight}]
 **Шаг 1. Перенести код как есть, на моках.**
 1. Скопировать новые файлы:
    - `Staff.cs`, `Stats.cs`, `StatsSources.cs`, `Comparison.cs`, `AgentConfig/staff.json`;
-   - фронтенд: `staff-sprites.js`, `StaffAvatar.jsx`, `Statistics.jsx`, `Comparison.jsx`, `compare-model.js`, `PeriodFilter.jsx`, `day-pages.js`;
+   - фронтенд: `staff-sprites.js`, `portrait-parts.js`, `StaffAvatar.jsx`, `Statistics.jsx`, `Comparison.jsx`, `compare-model.js`, `PeriodFilter.jsx`, `day-pages.js`;
    - тесты: `StaffStatsTests.cs`, `ComparisonTests.cs`, `staff-sprites.test.mjs`, `compare-model.test.mjs`, `day-pages.test.mjs`.
 2. Влить правки в изменённые файлы. Список — `git diff dad564e -- <файл>`. В `Dispatch.cs`, `TaskService.cs`, `Runtime.cs` правки точечные.
 3. Не копировать миграции. Сгенерировать одну новую от своего снапшота:

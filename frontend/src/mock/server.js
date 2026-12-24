@@ -3,12 +3,12 @@
 // browser. Nothing here talks to Gigacode, Bitbucket, chats or Git.
 import { useCallback, useState } from 'react';
 import { COMPETENCIES, competency, isMockBoard } from '../competencies.js';
-import { SECTIONS, seedBoards, seedFamilies, seedTasks, STAFF_HOME, staffOf } from './data.js';
+import { renameStaff, SECTIONS, seedBoards, seedFamilies, seedTasks, STAFF_HOME, staffOf } from './data.js';
 
 const KEY = 'giga-mock-v1';
 let memory = null, mode = 'Disabled', people = [], stageOfServerTask = new Map();
 function load() {
-  try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved?.cards) { if (!saved.cards.some(c => c.task.mock)) saved.cards.push(...seedFamilies(Date.now())); return memory = saved; } } catch { /* storage is optional */ }
+  try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved?.cards) { if (!saved.cards.some(c => c.task.mock)) saved.cards.push(...seedFamilies(Date.now())); renameStaff(saved.cards); return memory = saved; } } catch { /* storage is optional */ }
   return memory ??= { cards: seedTasks(Date.now()), boards: seedBoards(), schedules: [], sections: {} };
 }
 function save(state) { memory = state; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* kept in memory */ } }
