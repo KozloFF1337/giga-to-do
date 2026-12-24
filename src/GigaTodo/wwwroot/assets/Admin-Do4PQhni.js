@@ -1,4 +1,4 @@
-import{c as e,h as t,r as n,s as r,t as i}from"./jsx-runtime-Ct23MgUI.js";import{d as a,f as o,l as s,n as c,o as l,t as u}from"./api-DPpZbYEE.js";import{a as d,c as f,d as p,f as m,n as h,o as g,u as _}from"./ui-D_uYbUoS.js";import{n as v,t as y}from"./Forms-BkfB6oK6.js";var b=t(),x=`---
+import{c as e,h as t,r as n,s as r,t as i}from"./jsx-runtime-Ct23MgUI.js";import{d as a,f as o,l as s,n as c,o as l,t as u}from"./api-C7x1hPxa.js";import{a as d,c as f,d as p,f as m,n as h,o as g,u as _}from"./ui-qikSaLQ3.js";import{n as v,t as y}from"./Forms-BqVkJdtS.js";var b=t(),x=`---
 name: analytics-critic
 description: Критик: Аналитик для назначенной задачи Giga To Do; выбирается диспетчером, не для автоматического делегирования.
 model: inherit

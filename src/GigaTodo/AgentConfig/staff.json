@@ -149,13 +149,6 @@
    "look": 22
   },
   {
-   "id": "vladimir",
-   "name": "Владимир",
-   "gender": "M",
-   "boardId": "backend",
-   "look": 25
-  },
-  {
    "id": "adelina",
    "name": "Аделина",
    "gender": "F",

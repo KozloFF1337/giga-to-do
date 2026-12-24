@@ -137,10 +137,10 @@ public class StaffStatsTests : PostgresTestBase
         Assert.Throws<InvalidOperationException>(() => new StaffCatalog([new("a", "А", "M", "x", 1), new("b", "Б", "M", "y", 1)]));
 
     [Fact]
-    public void ShippedStaffHas29PeopleWithThreeGirls()
+    public void ShippedStaffHas28PeopleWithThreeGirls()
     {
         var staff = StaffCatalog.Default.Members;
-        Assert.Equal(29, staff.Length);
+        Assert.Equal(28, staff.Length);
         Assert.Equal(3, staff.Count(m => m.Gender == "F"));
     }
 

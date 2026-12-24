@@ -46,9 +46,7 @@ export const BOY_LOOKS = [
   { who: 'rustem', skin: 'fair', hair: ['quiff', '#A9835A', 0.5], wear: ['#E6EAF2'], short: true, pants: '#5B6880', extra: { tattoo: ['#4A4450'] } },
   { who: 'sergey-t', skin: 'warm', hair: ['crop', '#80603F', 0.4], beard: ['full', '#A9632B'], wear: ['#24365E'], short: true, pants: '#3A4250' },
   { who: 'sergey-ch', skin: 'warm', hair: ['tousled', '#6A5641'], beard: ['stubble', '#8F6A4E'], wear: ['#443C58'], pants: '#2D3342', extra: { collar: ['#5A5072'], teeth: ['#FFFFFF'] } },
-  { who: 'eduard', skin: 'pale', hair: ['combed', '#9C7E5A'], beard: ['stubble', '#7A5C40', 0.6], eyes: '#4F7390', wear: ['#26282E'], short: true, pants: '#475064' },
-  // The only invented one: there is no photo for the 29th place.
-  { who: 'vladimir', skin: 'fair', hair: ['side', '#A9ACB2', 0.5], beard: ['moustache', '#9A9CA2'], wear: ['#4F7A5B'], pants: '#4A4438' }
+  { who: 'eduard', skin: 'pale', hair: ['combed', '#9C7E5A'], beard: ['stubble', '#7A5C40', 0.6], eyes: '#4F7390', wear: ['#26282E'], short: true, pants: '#475064' }
 ];
 
 // ── Body ─────────────────────────────────────────────────────────────────────
